@@ -5,10 +5,10 @@ Vuer Env gives a policy one Python interface for simulation and robot runtimes. 
 ## Install
 
 ```sh
-python -m pip install 'vuer-env @ git+https://github.com/fortyfive-labs/vuer-env.git@v0.1.3'
+python -m pip install 'vuer-env @ git+https://github.com/fortyfive-labs/vuer-env.git@feat/vuer-lab'
 ```
 
-Use the version menu to switch between the published Python release and the documentation for the development branch.
+This version documents the development branch. Use the version menu to read the guides for a published Vuer Env release.
 
 - [Environment contract](environment.md) covers the policy loop.
 - [Run locally or remotely](simulation.md) shows how to open an environment.
