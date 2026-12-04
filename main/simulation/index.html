@@ -474,6 +474,7 @@
 <div class="highlight"><pre><span></span><code>vuer-lab<span class="w"> </span>--bundle<span class="w"> </span>./cartpole<span class="w"> </span>serve
 </code></pre></div>
 <p>Both commands listen on <code>127.0.0.1:8767</code> by default. To listen on a network interface, pass <code>--host</code>, <code>--cert</code>, and <code>--key</code> and connect with <code>wss://</code>. Each authenticated client owns one environment. Set <code>--max-clients</code> to control how many simulation instances the host can open concurrently.</p>
+<p>Simulator construction gets a separate startup deadline from ordinary <code>reset</code> and <code>step</code> calls. WebSocket messages are limited to 1 MiB and support finite numeric observations and string-keyed mappings.</p>
 <p>The server describes the observation and action spaces to the client. It owns simulation state and handles <code>reset</code>, <code>step</code>, and <code>close</code>. It accepts only registered simulation environments. An alternate engine installed on the server can use the same task ID and endpoint.</p>
 
 
