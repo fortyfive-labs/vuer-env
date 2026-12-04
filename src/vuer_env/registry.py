@@ -31,7 +31,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from .adapters import AsyncFromSync, SyncFromAsync
 from .interface import AsyncEnv, Env, EnvConfig
 
 __all__ = [
@@ -193,6 +192,8 @@ def make(env_id: str, **overrides) -> Env:
     """Build the env of ``env_id`` as a sync ``Env``. Keywords override the defaults."""
     entry = get(env_id)
     if _is_async_entry(entry):
+        from .adapters import SyncFromAsync
+
         return SyncFromAsync.create(lambda: entry.build(**overrides))
     return entry.build(**overrides)
 
@@ -206,6 +207,9 @@ async def make_async(env_id: str, **overrides) -> AsyncEnv:
     if _is_async_entry(entry):
         env = entry.build(**overrides)
         return await env if inspect.isawaitable(env) else env
+
+    from .adapters import AsyncFromSync
+
     return await AsyncFromSync.create(lambda: entry.build(**overrides))
 
 

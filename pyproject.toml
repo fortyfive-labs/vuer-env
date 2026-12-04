@@ -21,6 +21,7 @@ dependencies = [
 ]
 
 [project.urls]
+Documentation = "https://vuer-env.dreamlake.ai/"
 Repository = "https://github.com/fortyfive-labs/vuer-env"
 
 # Entry-point groups that vuer_env reads (other distributions declare them):

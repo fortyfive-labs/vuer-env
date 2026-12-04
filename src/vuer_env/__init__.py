@@ -1,67 +1,71 @@
-"""vuer_env: a gym-like env core shared by simulators and real robots.
+"""Environment contracts and entry points for simulators and real robots.
 
-* ``Env`` / ``AsyncEnv``: the interface (``reset``, ``step``, ``close``,
-  ``spec``, ``action_space``, ``observation_space``).
-* ``spaces``: action and observation spaces that describe themselves as data.
-* ``registry``: env ids. Packages add ids through the ``vuer_env.envs``
-  entry-point group.
-* ``adapters``: ``AsyncFromSync`` and ``SyncFromAsync``.
-* ``make`` (sync) and ``vuer_env.aio.make`` (async): build an env by id, or
-  connect to a remote env server over MessagePack WebSockets.
-* ``wrappers`` and ``controller``: layers over any env.
-* ``highlevel``: ``JointTargetEnv``, the high-level env that policies use.
-* ``vector``: ``VecEnv`` and ``make_vec``: ``num_envs`` high-level envs in
-  lockstep for training (``SyncVecEnv``, ``SubprocVecEnv``, native GPU envs).
-* ``perturb``: ``Perturb``, seeded noise on high-level data (domain randomization).
-
-The core imports no robot SDK and no simulator; backends live in other packages.
+See ``vuer_env.core``, ``vuer_env.transport``, and ``vuer_env.execution``
+for imports grouped by use case.
 """
 
-from . import registry, spaces
-from .adapters import AsyncFromSync, SyncFromAsync
-from .client import AsyncRobotEnv
-from .interface import (
-    Actions,
-    AsyncEnv,
-    Camera,
-    Env,
-    EnvConfig,
-    EnvSpec,
-    Imu,
-    Lidar,
-    Observations,
-    Reset,
-    describe_env,
-)
-from .rate import AsyncFixedRate, FixedRate
-from .registry import register
-from .sync import ControlSession, RobotEnv, make
-from .vector import SyncVecEnv, VecEnv, make_vec
+from typing import TYPE_CHECKING as _TYPE_CHECKING
 
-__all__ = [
-    "Actions",
-    "AsyncEnv",
-    "AsyncFixedRate",
-    "AsyncFromSync",
-    "AsyncRobotEnv",
-    "Camera",
-    "ControlSession",
-    "Env",
-    "EnvConfig",
-    "EnvSpec",
-    "FixedRate",
-    "Imu",
-    "Lidar",
-    "Observations",
-    "Reset",
-    "RobotEnv",
-    "SyncFromAsync",
-    "SyncVecEnv",
-    "VecEnv",
-    "describe_env",
-    "make",
-    "make_vec",
-    "register",
-    "registry",
-    "spaces",
-]
+from ._exports import resolve as _resolve
+
+if _TYPE_CHECKING:
+    from . import registry, spaces
+    from .adapters import AsyncFromSync, SyncFromAsync
+    from .client import AsyncRobotEnv
+    from .core._factory import make
+    from .interface import (
+        Actions,
+        AsyncEnv,
+        Camera,
+        Env,
+        EnvConfig,
+        EnvSpec,
+        Imu,
+        Lidar,
+        Observations,
+        Reset,
+        describe_env,
+    )
+    from .rate import AsyncFixedRate, FixedRate
+    from .registry import register
+    from .sync import ControlSession, RobotEnv
+    from .vector import SyncVecEnv, VecEnv, make_vec
+
+
+_EXPORTS = {
+    "Actions": ".interface:Actions",
+    "AsyncEnv": ".interface:AsyncEnv",
+    "AsyncFixedRate": ".rate:AsyncFixedRate",
+    "AsyncFromSync": ".adapters:AsyncFromSync",
+    "AsyncRobotEnv": ".client:AsyncRobotEnv",
+    "Camera": ".interface:Camera",
+    "ControlSession": ".sync:ControlSession",
+    "Env": ".interface:Env",
+    "EnvConfig": ".interface:EnvConfig",
+    "EnvSpec": ".interface:EnvSpec",
+    "FixedRate": ".rate:FixedRate",
+    "Imu": ".interface:Imu",
+    "Lidar": ".interface:Lidar",
+    "Observations": ".interface:Observations",
+    "Reset": ".interface:Reset",
+    "RobotEnv": ".sync:RobotEnv",
+    "SyncFromAsync": ".adapters:SyncFromAsync",
+    "SyncVecEnv": ".vector:SyncVecEnv",
+    "VecEnv": ".vector:VecEnv",
+    "describe_env": ".interface:describe_env",
+    "make": ".core._factory:make",
+    "make_vec": ".vector:make_vec",
+    "register": ".registry:register",
+    "registry": ".registry",
+    "spaces": ".spaces",
+}
+
+__all__ = list(_EXPORTS)
+
+
+def __getattr__(name):
+    return _resolve(globals(), _EXPORTS, name)
+
+
+def __dir__():
+    return sorted(set(globals()) | _EXPORTS.keys())
