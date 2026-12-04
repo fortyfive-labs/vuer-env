@@ -1,6 +1,7 @@
 import asyncio
 import unittest
 from importlib.metadata import EntryPoint
+from time import sleep
 from unittest.mock import patch
 
 import numpy as np
@@ -30,6 +31,17 @@ class Simulation(Env):
 
     def close(self):
         self.position = None
+
+
+class SlowSimulation(Simulation):
+    def __init__(self):
+        sleep(0.4)
+
+
+class NonFiniteSimulation(Simulation):
+    def reset(self, *, seed=None, options=None):
+        obs, info = super().reset(seed=seed, options=options)
+        return obs, {**info, "infinite": float("inf")}
 
 
 class AlternateSimulation(Simulation):
@@ -100,6 +112,52 @@ class SimulationServiceTests(unittest.IsolatedAsyncioTestCase):
             ),
         ):
             await self._compare_local_and_remote(scale=2)
+
+    async def test_cold_start_has_a_separate_timeout(self):
+        env_id = "test/slow-simulator-v0"
+        token = "local-test-token"
+        registry.register(env_id, SlowSimulation)
+        async with serve_simulation(env_id, token=token, port=0) as server:
+            url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+            async with await aio.make(url, token=token, timeout=0.2) as remote:
+                observation, _ = await remote.reset(seed=3)
+                np.testing.assert_array_equal(
+                    observation, np.array([0.3], dtype=np.float32)
+                )
+
+    async def test_unencodable_observation_is_reported_as_a_remote_error(self):
+        env_id = "test/non-finite-simulator-v0"
+        token = "local-test-token"
+        registry.register(env_id, NonFiniteSimulation)
+        async with serve_simulation(env_id, token=token, port=0) as server:
+            url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+            async with await aio.make(url, token=token) as remote:
+                with self.assertRaisesRegex(RemoteError, "wire protocol"):
+                    await remote.reset(seed=3)
+
+    def test_provider_conflict_affects_only_its_environment(self):
+        stock_id = "test/other-stock-simulator-v0"
+        registry.register(stock_id, Simulation)
+        original = registry.importlib.metadata.entry_points
+        alternates = [
+            EntryPoint(name, f"{__name__}:_FACTORIES", registry.SIM_BACKEND_GROUP)
+            for name in ("first", "second")
+        ]
+        with patch.object(
+            registry.importlib.metadata,
+            "entry_points",
+            side_effect=lambda **kwargs: (
+                alternates
+                if kwargs.get("group") == registry.SIM_BACKEND_GROUP
+                else original(**kwargs)
+            ),
+        ):
+            with make(stock_id) as env:
+                self.assertIs(type(env), Simulation)
+            with self.assertRaisesRegex(
+                ValueError, "multiple installed simulation providers"
+            ):
+                make(self.env_id)
 
     def test_non_simulator_and_cleartext_network_are_rejected(self):
         registry.register("test/transport-robot-v0", Simulation, kind="robot")
