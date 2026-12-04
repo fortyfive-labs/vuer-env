@@ -45,7 +45,7 @@ and connect over WebSocket. The original import paths remain available.
 ## Serve a simulation
 
 On the simulation host, install the environment provider and set
-`VUER_ENV_TOKEN` in the process environment. Serve the registered environment:
+`VUER_ENV_TOKEN` in the process environment. Serve the registered environment with its ID.
 
 ```sh
 python -m vuer_env.transport.server example/counter-v0

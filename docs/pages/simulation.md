@@ -28,13 +28,13 @@ with make("wss://simulation.example.com/env", token=os.environ["VUER_ENV_TOKEN"]
 
 ## Host a registered simulator
 
-Install the provider on the simulation machine, set `VUER_ENV_TOKEN`, and start the service:
+Install the provider on the simulation machine, set `VUER_ENV_TOKEN`, and start the registered service.
 
 ```sh
 python -m vuer_env.transport.server example/counter-v0
 ```
 
-For a Vuer Lab task bundle, install the task provider and Vuer Lab on the server and use:
+For a Vuer Lab task bundle, install the task provider and Vuer Lab on the server. Launch the task with its downloaded bundle.
 
 ```sh
 vuer-lab --bundle ./cartpole serve

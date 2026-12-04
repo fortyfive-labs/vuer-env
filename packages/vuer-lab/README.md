@@ -112,7 +112,7 @@ For a bundle-backed run, include the pinned `bundle_ref` and the resolved
 ## Serving a task
 
 Install the task provider and both packages on the simulation machine. Set
-`VUER_ENV_TOKEN` there and start the service with the downloaded task:
+`VUER_ENV_TOKEN` there and start the service with the downloaded task bundle.
 
 ```sh
 vuer-lab --bundle ./cartpole serve

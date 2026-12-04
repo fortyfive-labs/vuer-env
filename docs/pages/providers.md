@@ -1,6 +1,6 @@
 # Register a provider
 
-A provider publishes a factory under a stable environment ID. An explicit registration is enough for a standalone simulation or a test:
+A provider publishes a factory under a stable environment ID. An explicit registration is enough for a standalone simulation or a test.
 
 ```python
 from vuer_env import Env, EnvSpec, make, register
@@ -42,7 +42,7 @@ Two providers for the same environment contract should expose compatible action 
 
 ## Install an alternate simulation engine
 
-Provide a lightweight mapping that names the task IDs your engine implements:
+Provide a lightweight mapping that names the task IDs your engine implements.
 
 ```python
 # in faster_engine/registration.py

@@ -2,7 +2,7 @@ site_name: Vuer Env
 site_url: https://fortyfive-labs.github.io/vuer-env/
 repo_name: fortyfive-labs/vuer-env
 repo_url: https://github.com/fortyfive-labs/vuer-env
-edit_uri: edit/feat/vuer-lab/docs/pages/
+edit_uri: edit/main/docs/pages/
 docs_dir: pages
 strict: true
 theme:
