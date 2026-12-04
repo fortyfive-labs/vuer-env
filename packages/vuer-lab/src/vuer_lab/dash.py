@@ -27,6 +27,7 @@ METRICS = {
             "env_steps_per_second",
             "Environment steps per second",
         ),
+        "iteration_seconds": ("iteration_seconds", "Seconds per iteration"),
         "elapsed_seconds": ("elapsed_seconds", "Elapsed seconds"),
     },
     "eval": {"return_sum": ("return_sum", "Evaluation return over fixed steps")},
@@ -79,12 +80,14 @@ def start_run(run, config, algorithm):
                 "eval.return_sum"
                 if config.eval_steps
                 else "rollout.episode_return_mean",
-                "system.env_steps_per_second",
             ]
         },
         "charts": [
             {
                 "ctype": "line",
+                "section": {"eval": "evaluation", "system": "compute"}.get(
+                    group, "training"
+                ),
                 "title": title,
                 "xKey": f"{group}.global_step",
                 "yKey": f"{group}.{field}",
@@ -94,6 +97,6 @@ def start_run(run, config, algorithm):
             for field, title in fields.values()
         ],
     }
-    run.files().save_text(json.dumps(dashboard, indent=2) + "\n", to=".dashrc")
+    run.files().save_text(json.dumps(dashboard, indent=2) + "\n", to=".dreamrc")
     run.files("config").save_json(params, to="params.json")
     run.logs.info("Vuer Lab training started")

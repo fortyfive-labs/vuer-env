@@ -27,10 +27,12 @@ machine running `vuer-lab` to authenticate that connection.
 ```sh
 vuer-lab envs
 vuer-lab train run.json
-vuer-lab play runs/baseline/env/seed-7/policy.pt --steps 1000
+vuer-lab play "runs/baseline/env/seed-7/<id>/policy.pt" --steps 1000
 ```
 
-By default, local runs live under `runs/<experiment>/<environment>/seed-<seed>`.
+By default, local runs live under `runs/<experiment>/<environment>/seed-<seed>/<id>`.
+Each launch creates a fresh ID. Set `run_suffix` to `""` for a baseline whose
+path ends at `seed-<seed>`.
 The CLI mirrors the config path under `experiments/` unless the config sets
 `experiment`. For example, `experiments/locomotion/flat.json` maps to
 `locomotion/flat`. Configs elsewhere use their filename stem. Set `output`
@@ -38,7 +40,7 @@ to select an explicit directory for a single run.
 
 To sweep, write axes such as `{"seed": [100, 200], "learning_rate": [0.0003, 0.001]}`
 to `axes.json`. The swept settings form folders above the seed, such as
-`baseline/cartpole-balance-v0/learning-rate-0.0003/seed-100`.
+`baseline/cartpole-balance-v0/learning-rate-0.0003/seed-100/<id>`.
 
 ```sh
 vuer-lab sweep run.json axes.json > plan.jsonl
@@ -89,14 +91,29 @@ dl login
 Set `dash_prefix` to `namespace/project` to use the same experiment,
 environment, and seed hierarchy in Dash. For example, a config named
 `baseline.json` can write to
-`fortyfive/vuer-lab/baseline/cartpole-balance-v0/seed-100`. You can supply a
+`fortyfive/vuer-lab/baseline/cartpole-balance-v0/seed-100/<id>`. You can supply a
 qualified run path such as `fortyfive/vuer-lab/bench/native/seed-100`, or supply
-its parent `fortyfive/vuer-lab/bench/native` and let Vuer Lab add the seed.
+its parent `fortyfive/vuer-lab/bench/native` and let Vuer Lab add the seed and ID.
+Use `{id}` or `{uuid}` at the end of `dash_prefix` to specify the ID placeholder
+explicitly. Reusing a saved plan generates fresh IDs for the runs with generated leaves.
+Append a hexadecimal hash after the seed, such as `seed-100/a1b2c3d`, to keep
+a separate version of that run. Local output uses the same hash when `output`
+is omitted.
 Set `dash_root` to record locally.
 
 Dash records resolved training parameters, environment-step curves for PPO
-updates, rollout returns, and throughput, plus the policy checkpoint and a
-per-run dashboard. Set `eval_steps` to record a separate fixed-budget evaluation
+updates and rollout returns, plus the policy checkpoint and a per-run dashboard.
+The Compute view shows throughput, seconds per training iteration, and elapsed
+time. Set `eval_steps` to record a separate fixed-budget evaluation
 of the saved policy. The simulator uses `VUER_ENV_TOKEN` at connection time.
 For a bundle-backed run, include the pinned `bundle_ref` and the resolved
 `scene_config` in the training JSON to preserve its simulation provenance.
+
+### CI and evaluation
+
+Run the runtime unit tests and a short training smoke run on pull requests.
+Use a DreamLake CI/CT runner for the full pinned config and seed matrix.
+Evaluate saved checkpoints in a separate
+step using the fixed held-out reset seeds. Publish the checkpoint, per-seed
+evaluation results, and timing alongside the Dash runs. Measure throughput on
+the same runner and workload when using it to check for regressions. [DreamLake CI/CT](https://docs.dreamlake.ai/lakeshore/cict)

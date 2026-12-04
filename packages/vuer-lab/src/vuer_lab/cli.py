@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from .config import configured, sweep
+from .config import configured, launch_config, sweep
 
 
 def read_object(path):
@@ -100,7 +100,7 @@ def main(argv=None):
                 raise ValueError(
                     "Expected a saved sweep plan with resolved output paths"
                 )
-            runs = [configured(row) for row in records]
+            runs = [launch_config(row) for row in records]
             outputs = {cfg.output for cfg in runs}
             dash_paths = [cfg.dash_prefix for cfg in runs if cfg.dash_prefix]
             if len(outputs) != len(runs) or len(set(dash_paths)) != len(dash_paths):

@@ -160,12 +160,14 @@ class OnPolicyRunner:
                 episode_length_mean=float(np.mean(lengths)),
             )
         now = perf_counter()
+        iteration_seconds = now - batch_start
         run.metrics("system").log(
             global_step=step,
             elapsed_seconds=now - started,
+            iteration_seconds=iteration_seconds,
             env_steps_per_second=self.cfg.rollout_steps
             * len(self.envs)
-            / (now - batch_start),
+            / iteration_seconds,
         )
 
 

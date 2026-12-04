@@ -52,6 +52,7 @@ class RuntimeTests(unittest.TestCase):
             "seed": 100,
             "experiment": "baseline",
             "dash_prefix": "fortyfive/training",
+            "run_suffix": "",
         }
         cfg = configured(values)
         self.assertEqual(cfg.output, "runs/baseline/cartpole-balance-v0/seed-100")
@@ -75,11 +76,17 @@ class RuntimeTests(unittest.TestCase):
                 {**values, "dash_prefix": f"fortyfive/training/bench/native{suffix}"}
             )
             self.assertEqual(original.dash_prefix, explicit.dash_prefix)
+        hashed = configured(
+            {**values, "dash_prefix": f"{explicit.dash_prefix}/a1b2c3d"}
+        )
+        self.assertEqual(hashed.dash_prefix, f"{explicit.dash_prefix}/a1b2c3d")
+        self.assertTrue(hashed.output.endswith("/seed-100/a1b2c3d"))
 
     def test_sweep_uses_settings_above_seed_regardless_of_grid_order(self):
         base = {
             "target": "cartpole-balance-v0",
             "dash_prefix": "fortyfive/training/baseline",
+            "run_suffix": "",
         }
         axes = {"seed": [100, 200], "learning_rate": [0.0003, 0.001]}
         paths = {cfg.dash_prefix for cfg in sweep(base, axes)}
@@ -94,7 +101,11 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(len(paths), 4)
 
     def test_single_launcher_reuses_the_locations_resolved_in_the_plan(self):
-        config = {"target": "cartpole-balance-v0", "dash_prefix": "fortyfive/training"}
+        config = {
+            "target": "cartpole-balance-v0",
+            "dash_prefix": "fortyfive/training",
+            "run_suffix": "",
+        }
         source = "experiments/parity/cartpole.json"
         runs = list(sweep(config, {"seed": [100, 200]}, source=source))
         self.assertEqual(
@@ -114,6 +125,31 @@ class RuntimeTests(unittest.TestCase):
                 for call in train.call_args_list
             ],
             [(cfg.output, cfg.dash_prefix) for cfg in runs],
+        )
+
+    def test_new_launches_get_unique_ids_at_the_seed_leaf(self):
+        from vuer_lab.config import launch_config
+
+        cfg = configured(
+            {
+                "target": "cartpole-balance-v0",
+                "seed": 100,
+                "dash_prefix": "fortyfive/training/bench/native/{uuid}",
+            }
+        )
+        self.assertEqual(
+            cfg.dash_prefix,
+            f"fortyfive/training/bench/native/seed-100/{cfg.generated_run_id}",
+        )
+        self.assertEqual(configured(vars(cfg)).dash_prefix, cfg.dash_prefix)
+        launched = launch_config(vars(cfg))
+        self.assertNotEqual(launched.generated_run_id, cfg.generated_run_id)
+        self.assertTrue(
+            launched.output.endswith(f"/seed-100/{launched.generated_run_id}")
+        )
+        self.assertEqual(
+            launched.dash_prefix,
+            f"fortyfive/training/bench/native/seed-100/{launched.generated_run_id}",
         )
 
     def test_timeout_bootstraps_and_stops_trace(self):

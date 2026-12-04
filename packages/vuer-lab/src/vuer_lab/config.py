@@ -6,8 +6,12 @@ from hashlib import sha256
 from math import isfinite
 from pathlib import Path
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 from params_proto import Sweep, proto
+
+_RUN_ID_TEMPLATES = {"{id}", "{uuid}"}
+_RUN_HASH = re.compile(r"[a-fA-F0-9]{7,64}")
 
 
 @proto
@@ -40,6 +44,8 @@ class Training:
     eval_seed: int | None = None
     checkpoint_interval: int = 50
     dash_prefix: str = ""
+    run_suffix: str = "{id}"
+    generated_run_id: str = ""
     dash_root: str = ""
     bundle_ref: str = ""
     scene_config: dict | None = None
@@ -88,25 +94,52 @@ def _run_locations(cfg: Training, variants: dict | None) -> None:
     settings = [
         _variant_segment(key, value) for key, value in sorted((variants or {}).items())
     ]
+    parts = cfg.dash_prefix.split("/") if cfg.dash_prefix else []
+    suffix = cfg.run_suffix
+    if parts and parts[-1] in _RUN_ID_TEMPLATES:
+        suffix = parts.pop()
+    elif len(parts) >= 4 and parts[-2] == seed:
+        if parts[-1] == "train":
+            parts.pop()
+        elif _RUN_HASH.fullmatch(parts[-1]):
+            suffix = parts.pop()
+
+    if suffix in _RUN_ID_TEMPLATES:
+        cfg.generated_run_id = cfg.generated_run_id or uuid4().hex
+        suffix = cfg.generated_run_id
     run_path = [*settings, seed]
+    if suffix:
+        run_path.append(suffix)
+
     if not cfg.output:
         cfg.output = str(Path("runs", *experiment, task, *run_path))
     elif variants is not None:
         cfg.output = str(Path(cfg.output, *run_path))
 
-    if not cfg.dash_prefix:
+    if not parts:
         return
-    parts = cfg.dash_prefix.split("/")
     if len(parts) == 2:
         cfg.dash_prefix = "/".join([*parts, *experiment, task, *run_path])
     elif len(parts) == 3:
         cfg.dash_prefix = "/".join([*parts, task, *run_path])
-    elif variants is not None:
+    else:
+        if parts[-1] == seed:
+            parts.pop()
         cfg.dash_prefix = "/".join([*parts, *run_path])
-    elif parts[-2:] == [seed, "train"]:
-        cfg.dash_prefix = "/".join(parts[:-1])
-    elif parts[-1] != seed:
-        cfg.dash_prefix = "/".join([*parts, seed])
+
+
+def launch_config(values: dict) -> Training:
+    """Give a new launch of a generated plan a fresh leaf under the same seed."""
+    values = {"run_suffix": "", **values}
+    previous = values.get("generated_run_id")
+    if previous:
+        run_id = uuid4().hex
+        values["generated_run_id"] = run_id
+        for field in ("dash_prefix", "output"):
+            head, sep, leaf = values.get(field, "").rpartition("/")
+            if sep and leaf == previous:
+                values[field] = f"{head}/{run_id}"
+    return configured(values)
 
 
 def configured(
@@ -121,9 +154,26 @@ def configured(
         value = getattr(cfg, name)
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{name} must be a non-empty string")
-    for name in ("output", "dash_prefix", "dash_root", "bundle_ref"):
+    for name in (
+        "output",
+        "dash_prefix",
+        "dash_root",
+        "bundle_ref",
+        "run_suffix",
+        "generated_run_id",
+    ):
         if not isinstance(getattr(cfg, name), str):
             raise TypeError(f"{name} must be a string")
+    if (
+        cfg.run_suffix
+        and cfg.run_suffix not in _RUN_ID_TEMPLATES
+        and not _RUN_HASH.fullmatch(cfg.run_suffix)
+    ):
+        raise ValueError(
+            "run_suffix must be empty, {id}, {uuid}, or a 7–64 digit hexadecimal hash"
+        )
+    if cfg.generated_run_id and not _RUN_HASH.fullmatch(cfg.generated_run_id):
+        raise ValueError("generated_run_id must be a hexadecimal identifier")
     if cfg.output and not cfg.output.strip():
         raise ValueError("output must name a directory")
     if any(
@@ -132,11 +182,20 @@ def configured(
         raise ValueError("experiment must be a relative folder path")
     if cfg.dash_prefix:
         parts = cfg.dash_prefix.split("/")
-        if len(parts) < 2 or any(
-            not part.strip() or part in {".", ".."} for part in parts
+        if (
+            len(parts) < 2
+            or (len(parts) == 2 and parts[-1] in _RUN_ID_TEMPLATES)
+            or any(not part.strip() or part in {".", ".."} for part in parts)
         ):
             raise ValueError(
                 "dash_prefix must name namespace/project, an experiment folder, or a nested run"
+            )
+        if any("{" in part or "}" in part for part in parts[:-1]) or (
+            ("{" in parts[-1] or "}" in parts[-1])
+            and parts[-1] not in _RUN_ID_TEMPLATES
+        ):
+            raise ValueError(
+                "Only {id} or {uuid} may appear as the final dash_prefix segment"
             )
     elif cfg.dash_root:
         raise ValueError("dash_root requires dash_prefix")
