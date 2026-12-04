@@ -1,7 +1,11 @@
-"""Parameters shared by one training run and a parameter sweep."""
+"""Parameters and stable locations for training runs and sweeps."""
 
+import json
+import re
+from hashlib import sha256
 from math import isfinite
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from params_proto import Sweep, proto
 
@@ -30,7 +34,8 @@ class Training:
     schedule: str = "adaptive"
     desired_kl: float = 0.01
     device: str = "cpu"
-    output: str = "runs/vuer-lab"
+    experiment: str = "train"
+    output: str = ""
     eval_steps: int = 0
     eval_seed: int | None = None
     checkpoint_interval: int = 50
@@ -44,25 +49,89 @@ def is_remote(target: str) -> bool:
     return target.startswith(("ws://", "wss://"))
 
 
-def configured(values: dict) -> Training:
+def experiment_from(source: str | Path) -> str:
+    """Mirror an entrypoint under experiments/, or use its filename."""
+    path = Path(source)
+    for index in range(len(path.parts) - 2, -1, -1):
+        if path.parts[index] == "experiments":
+            return "/".join((*path.parts[index + 1 : -1], path.stem))
+    return path.stem
+
+
+def _segment(value: str) -> str:
+    clean = re.sub(r"[^a-zA-Z0-9._-]+", "-", value).strip(".-") or "run"
+    if clean != value or len(clean) > 72:
+        return f"{clean[:60]}-{sha256(value.encode()).hexdigest()[:8]}"
+    return clean
+
+
+def _target_segment(target: str) -> str:
+    if is_remote(target):
+        endpoint = urlsplit(target)
+        return _segment(f"{endpoint.hostname or 'remote'}{endpoint.path.rstrip('/')}")
+    return _segment(target.rsplit("/", 1)[-1])
+
+
+def _variant_segment(key: str, value) -> str:
+    label = (
+        str(value)
+        if isinstance(value, (str, int, float))
+        else json.dumps(value, sort_keys=True)
+    )
+    return _segment(f"{key.replace('_', '-')}-{label}")
+
+
+def _run_locations(cfg: Training, variants: dict | None) -> None:
+    experiment = [_segment(part) for part in cfg.experiment.split("/")]
+    task = _target_segment(cfg.target)
+    seed = f"seed-{cfg.seed}"
+    settings = [
+        _variant_segment(key, value) for key, value in sorted((variants or {}).items())
+    ]
+    if not cfg.output:
+        cfg.output = str(Path("runs", *experiment, task, *settings, seed))
+    elif variants is not None:
+        cfg.output = str(Path(cfg.output, *settings, seed))
+
+    if not cfg.dash_prefix:
+        return
+    parts = cfg.dash_prefix.split("/")
+    if len(parts) == 2:
+        cfg.dash_prefix = "/".join([*parts, *experiment, task, *settings, seed])
+    elif len(parts) == 3:
+        cfg.dash_prefix = "/".join([*parts, task, *settings, seed])
+    elif variants is not None:
+        cfg.dash_prefix = "/".join([*parts, *settings, seed])
+
+
+def configured(
+    values: dict, *, source: str | Path | None = None, variants: dict | None = None
+) -> Training:
     unknown = values.keys() - Training.__annotations__.keys()
     if unknown:
         raise ValueError(f"Unknown training parameters: {', '.join(sorted(unknown))}")
-    cfg = Training(**values)
-    for name in ("target", "output", "device"):
+    defaults = {"experiment": experiment_from(source)} if source is not None else {}
+    cfg = Training(**{**defaults, **values})
+    for name in ("target", "experiment", "device"):
         value = getattr(cfg, name)
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{name} must be a non-empty string")
-    for name in ("dash_prefix", "dash_root", "bundle_ref"):
+    for name in ("output", "dash_prefix", "dash_root", "bundle_ref"):
         if not isinstance(getattr(cfg, name), str):
             raise TypeError(f"{name} must be a string")
+    if cfg.output and not cfg.output.strip():
+        raise ValueError("output must name a directory")
+    if any(
+        not part.strip() or part in {".", ".."} for part in cfg.experiment.split("/")
+    ):
+        raise ValueError("experiment must be a relative folder path")
     if cfg.dash_prefix:
         parts = cfg.dash_prefix.split("/")
-        if len(parts) < 3 or any(
+        if len(parts) < 2 or any(
             not part.strip() or part in {".", ".."} for part in parts
         ):
             raise ValueError(
-                "dash_prefix must be namespace/project/run or a nested run path"
+                "dash_prefix must name namespace/project, an experiment folder, or a nested run"
             )
     elif cfg.dash_root:
         raise ValueError("dash_root requires dash_prefix")
@@ -120,10 +189,11 @@ def configured(values: dict) -> Training:
         raise ValueError(
             "A remote target represents one environment. Set num_envs to 1."
         )
+    _run_locations(cfg, variants)
     return cfg
 
 
-def sweep(base: dict, axes: dict):
+def sweep(base: dict, axes: dict, *, source: str | Path | None = None):
     """Expand named training parameters and give each run a separate output directory."""
     if not axes:
         raise ValueError("The sweep must specify at least one axis")
@@ -144,11 +214,16 @@ def sweep(base: dict, axes: dict):
                     f"Sweep axis {name!r} must name a training parameter with a non-empty list"
                 )
             setattr(Grid, name, values)
-    for index, overrides in enumerate(grid):
+    outputs, dash_paths = set(), set()
+    planned = []
+    for overrides in grid:
         values = {**base, **overrides}
-        cfg = configured(values)
-        name = f"run-{index:04d}"
-        values["output"] = str(Path(cfg.output) / name)
+        variants = {key: values[key] for key in axes if key != "seed"}
+        cfg = configured(values, source=source, variants=variants)
+        if cfg.output in outputs or (cfg.dash_prefix and cfg.dash_prefix in dash_paths):
+            raise ValueError(f"Duplicate sweep run for seed {cfg.seed} at {cfg.output}")
+        outputs.add(cfg.output)
         if cfg.dash_prefix:
-            values["dash_prefix"] = f"{cfg.dash_prefix}/{name}"
-        yield configured(values)
+            dash_paths.add(cfg.dash_prefix)
+        planned.append(cfg)
+    yield from planned

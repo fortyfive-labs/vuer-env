@@ -188,6 +188,7 @@ def save_policy(path, policy, cfg, action_space, observation_space, global_step)
 
 
 def train(cfg: Training, *, algorithm_factory=PPO) -> Path:
+    cfg = configured(vars(cfg))
     run_dir = Path(cfg.output)
     run_dir.mkdir(parents=True, exist_ok=False)
     (run_dir / "params.json").write_text(json.dumps(vars(cfg), indent=2) + "\n")

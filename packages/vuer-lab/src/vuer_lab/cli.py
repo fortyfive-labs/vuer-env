@@ -31,6 +31,8 @@ def main(argv=None):
     sweep_parser.add_argument(
         "--run", action="store_true", help="train each generated run locally"
     )
+    launch = commands.add_parser("launch", help="execute a saved, resolved sweep plan")
+    launch.add_argument("plan", type=Path)
     play = commands.add_parser("play", help="evaluate a saved policy")
     play.add_argument("checkpoint", type=Path)
     play.add_argument("--target", help="override the target saved in params.json")
@@ -71,9 +73,11 @@ def main(argv=None):
         elif args.command == "train":
             from .training import train
 
-            print(train(configured(training_values(args.config))))
+            print(train(configured(training_values(args.config), source=args.config)))
         elif args.command == "sweep":
-            plan = sweep(training_values(args.config), read_object(args.axes))
+            plan = sweep(
+                training_values(args.config), read_object(args.axes), source=args.config
+            )
             if args.run:
                 from .training import train
 
@@ -82,6 +86,35 @@ def main(argv=None):
             else:
                 for cfg in plan:
                     print(json.dumps(vars(cfg)))
+        elif args.command == "launch":
+            from .training import train
+
+            records = [
+                json.loads(line)
+                for line in args.plan.read_text().splitlines()
+                if line.strip()
+            ]
+            if not records or any(
+                not isinstance(row, dict) or not row.get("output") for row in records
+            ):
+                raise ValueError(
+                    "Expected a saved sweep plan with resolved output paths"
+                )
+            runs = [configured(row) for row in records]
+            outputs = {cfg.output for cfg in runs}
+            dash_paths = [cfg.dash_prefix for cfg in runs if cfg.dash_prefix]
+            if len(outputs) != len(runs) or len(set(dash_paths)) != len(dash_paths):
+                raise ValueError("Saved sweep plan contains duplicate run paths")
+            if target and any(cfg.target != target for cfg in runs):
+                raise ValueError(
+                    f"Plan targets must match the bundle's registered task {target!r}"
+                )
+            if bundle_ref and any(cfg.bundle_ref != bundle_ref for cfg in runs):
+                raise ValueError(
+                    f"Plan bundle_ref must match the downloaded task {bundle_ref!r}"
+                )
+            for cfg in runs:
+                print(train(cfg))
         else:
             from .training import evaluate
 

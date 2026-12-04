@@ -1,11 +1,14 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import torch
 from vuer_lab.algorithms.ppo import generalized_advantage
-from vuer_lab.config import configured
+from vuer_lab.cli import main
+from vuer_lab.config import configured, sweep
 from vuer_lab.envs import (
     ActionTermCfg,
     ManagerBasedRLEnv,
@@ -43,6 +46,70 @@ class TestScene:
 
 
 class RuntimeTests(unittest.TestCase):
+    def test_run_locations_use_experiment_task_and_seed(self):
+        values = {
+            "target": "fortyfive/cartpole-balance-v0",
+            "seed": 100,
+            "experiment": "baseline",
+            "dash_prefix": "fortyfive/training",
+        }
+        cfg = configured(values)
+        self.assertEqual(cfg.output, "runs/baseline/cartpole-balance-v0/seed-100")
+        self.assertEqual(
+            cfg.dash_prefix, "fortyfive/training/baseline/cartpole-balance-v0/seed-100"
+        )
+        explicit = configured(
+            {
+                **values,
+                "output": "existing/path",
+                "dash_prefix": "fortyfive/training/bench/native/seed-100",
+            }
+        )
+        self.assertEqual(explicit.output, "existing/path")
+        self.assertEqual(
+            explicit.dash_prefix, "fortyfive/training/bench/native/seed-100"
+        )
+
+    def test_sweep_uses_settings_above_seed_regardless_of_grid_order(self):
+        base = {
+            "target": "cartpole-balance-v0",
+            "dash_prefix": "fortyfive/training/baseline",
+        }
+        axes = {"seed": [100, 200], "learning_rate": [0.0003, 0.001]}
+        paths = {cfg.dash_prefix for cfg in sweep(base, axes)}
+        self.assertEqual(
+            paths,
+            {cfg.dash_prefix for cfg in sweep(base, dict(reversed(axes.items())))},
+        )
+        self.assertIn(
+            "fortyfive/training/baseline/cartpole-balance-v0/learning-rate-0.0003/seed-100",
+            paths,
+        )
+        self.assertEqual(len(paths), 4)
+
+    def test_single_launcher_reuses_the_locations_resolved_in_the_plan(self):
+        config = {"target": "cartpole-balance-v0", "dash_prefix": "fortyfive/training"}
+        source = "experiments/parity/cartpole.json"
+        runs = list(sweep(config, {"seed": [100, 200]}, source=source))
+        self.assertEqual(
+            runs[0].dash_prefix,
+            "fortyfive/training/parity/cartpole/cartpole-balance-v0/seed-100",
+        )
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch("vuer_lab.training.train") as train,
+        ):
+            plan = Path(folder) / "renamed-plan.jsonl"
+            plan.write_text("".join(json.dumps(vars(cfg)) + "\n" for cfg in runs))
+            main(["launch", str(plan)])
+        self.assertEqual(
+            [
+                (call.args[0].output, call.args[0].dash_prefix)
+                for call in train.call_args_list
+            ],
+            [(cfg.output, cfg.dash_prefix) for cfg in runs],
+        )
+
     def test_timeout_bootstraps_and_stops_trace(self):
         value = torch.tensor([[1.0], [1.0], [1.0]])
         zeros = torch.zeros_like(value)

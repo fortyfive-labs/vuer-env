@@ -20,23 +20,35 @@ machine running `vuer-lab` to authenticate that connection.
   "seed": 7,
   "num_envs": 1,
   "learning_rate": 0.0003,
-  "output": "runs/baseline"
+  "experiment": "baseline"
 }
 ```
 
 ```sh
 vuer-lab envs
 vuer-lab train run.json
-vuer-lab play runs/baseline/policy.pt --steps 1000
+vuer-lab play runs/baseline/env/seed-7/policy.pt --steps 1000
 ```
 
-To sweep, write axes such as `{"seed": [0, 1], "learning_rate": [0.0003, 0.001]}`
-to `axes.json`. Each configuration gets its own output directory.
+By default, local runs live under `runs/<experiment>/<environment>/seed-<seed>`.
+The CLI mirrors the config path under `experiments/` unless the config sets
+`experiment`. For example, `experiments/locomotion/flat.json` maps to
+`locomotion/flat`. Configs elsewhere use their filename stem. Set `output`
+to select an explicit directory for a single run.
+
+To sweep, write axes such as `{"seed": [100, 200], "learning_rate": [0.0003, 0.001]}`
+to `axes.json`. The swept settings form folders above the seed, such as
+`baseline/cartpole-balance-v0/learning-rate-0.0003/seed-100`.
 
 ```sh
 vuer-lab sweep run.json axes.json > plan.jsonl
-vuer-lab sweep run.json axes.json --run
+vuer-lab launch plan.jsonl
 ```
+
+The saved plan contains the resolved local and Dash locations for every trial.
+One launcher can consume plans from different experiments. An experiment
+entrypoint can build its own plan with `sweep(config, axes, source=__file__)`
+or start a single run with `configured(config, source=__file__)`.
 
 The runner includes a native PPO algorithm and accepts an alternate on-policy optimizer. Environments can expose Box or Discrete actions, or
 dictionaries of continuous Box actions. Observations are flattened before being
@@ -74,10 +86,11 @@ uv pip install . './packages/vuer-lab[dash]'
 dl login
 ```
 
-Set `dash_prefix` in the training JSON to a fresh
-`namespace/project/run-name` path. Set `dash_root` to a local directory to
-exercise the same recorder without contacting the service. Sweeps append
-`run-NNNN` to each run's prefix.
+Set `dash_prefix` to `namespace/project` to use the same experiment,
+environment, and seed hierarchy in Dash. For example, a config named
+`baseline.json` can write to
+`fortyfive/vuer-lab/baseline/cartpole-balance-v0/seed-100`. A supplied nested
+run path is used as written for a single run. Set `dash_root` to record locally.
 
 Dash records resolved training parameters, environment-step curves for PPO
 updates, rollout returns, and throughput, plus the policy checkpoint and a
