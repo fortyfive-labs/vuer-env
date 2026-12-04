@@ -1,0 +1,26 @@
+site_name: Vuer Env
+site_url: https://fortyfive-labs.github.io/vuer-env/
+repo_name: fortyfive-labs/vuer-env
+repo_url: https://github.com/fortyfive-labs/vuer-env
+edit_uri: edit/main/docs/pages/
+docs_dir: pages
+strict: true
+theme:
+  name: material
+  font: false
+  palette:
+    scheme: default
+    primary: teal
+  features:
+    - content.code.copy
+extra:
+  version:
+    provider: mike
+nav:
+  - Vuer Env: index.md
+  - Environment contract: environment.md
+  - Run locally or remotely: simulation.md
+  - Register a provider: providers.md
+markdown_extensions:
+  - pymdownx.highlight
+  - pymdownx.superfences
