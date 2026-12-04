@@ -1,7 +1,7 @@
 """Batched ``DummySlam`` core: N envs on one device, torch only (no per-env Python loop).
 
 ``BatchedDummySlam`` is the ``DummySlam`` of ``num_envs`` envs for GPU training
-(mjlab, ``VecEnv``): the pose is given (sim ground truth from ``qpos``, plus
+with ``VecEnv``: the pose is given (sim ground truth from ``qpos``, plus
 optional ``BatchedDrift``), the map is one static occupancy grid shared by every
 env, and the controller is the go-to-pose rule of ``vuer_env.base_route.GoToPose``
 (the one of ``DummySlam``, the base options and the studio) written with tensors.

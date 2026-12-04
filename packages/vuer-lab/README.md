@@ -109,6 +109,20 @@ of the saved policy. The simulator uses `VUER_ENV_TOKEN` at connection time.
 For a bundle-backed run, include the pinned `bundle_ref` and the resolved
 `scene_config` in the training JSON to preserve its simulation provenance.
 
+## Serving a task
+
+Install the task provider and both packages on the simulation machine. Set
+`VUER_ENV_TOKEN` there and start the service with the downloaded task:
+
+```sh
+vuer-lab --bundle ./cartpole serve
+```
+
+The trainer uses `ws://127.0.0.1:8767` on the same machine or a `wss://` URL
+when the service is configured with a certificate and key. The service owns
+physics and the task, and returns observations and rewards to the trainer.
+Set `VUER_ENV_TOKEN` in the trainer's environment before connecting.
+
 ### CI and evaluation
 
 Run the runtime unit tests and a short training smoke run on pull requests.

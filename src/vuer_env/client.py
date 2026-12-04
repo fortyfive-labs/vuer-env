@@ -7,7 +7,6 @@ import asyncio
 import warnings
 from collections import OrderedDict
 
-import numpy as np
 from websockets.asyncio.client import connect
 
 from . import spaces
@@ -29,21 +28,6 @@ GOAL_WAIT_S = 60.0
 
 def _space(description):
     return None if description is None else spaces.from_description(description)
-
-
-def _restore(value, space):
-    """Turn lists back into arrays where the space says the value is an array."""
-    if isinstance(space, spaces.Dict) and isinstance(value, dict):
-        return {
-            key: _restore(item, space.spaces[key]) if key in space.spaces else item
-            for key, item in value.items()
-        }
-    if isinstance(space, spaces.Box) and isinstance(value, list):
-        try:
-            return np.asarray(value, dtype=space.dtype)
-        except (TypeError, ValueError):
-            return value
-    return value
 
 
 class AsyncRobotEnv(AsyncEnv):
@@ -353,7 +337,7 @@ class AsyncRobotEnv(AsyncEnv):
 
     async def reset(self, *, seed=None, options=None):
         result = await self._request("reset", {"seed": seed, "options": plain(options)})
-        return _restore(result["observation"], self._observation_space), result["info"]
+        return spaces.from_wire(result["observation"], self._observation_space), result["info"]
 
     async def step(self, action, *, modes=None, dt=None):
         """Gym step. ``modes`` sets the mode per part; ``dt`` is env time to advance (s).
@@ -370,7 +354,7 @@ class AsyncRobotEnv(AsyncEnv):
             args["dt"] = float(dt)
         result = await self._request("step", args, timeout=self._step_timeout(action, modes, dt))
         return (
-            _restore(result["observation"], self._observation_space),
+            spaces.from_wire(result["observation"], self._observation_space),
             result["reward"],
             result["terminated"],
             result["truncated"],

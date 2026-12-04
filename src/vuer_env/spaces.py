@@ -61,6 +61,21 @@ def from_description(data: Mapping[str, Any]) -> Space:
     return cls.from_description(data)
 
 
+def from_wire(value, space):
+    """Turn lists back into arrays where the space says the value is an array."""
+    if isinstance(space, Dict) and isinstance(value, dict):
+        return {
+            key: from_wire(item, space.spaces[key]) if key in space.spaces else item
+            for key, item in value.items()
+        }
+    if isinstance(space, Box) and isinstance(value, list):
+        try:
+            return np.asarray(value, dtype=space.dtype)
+        except (TypeError, ValueError):
+            return value
+    return value
+
+
 def _decode(name: str, value: Any) -> Any:
     """Undo describe() encodings: None bounds are infinite, lists become tuples or arrays."""
     if name in ("low", "high", "position_low", "position_high") and isinstance(value, list):

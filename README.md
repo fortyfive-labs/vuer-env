@@ -35,5 +35,23 @@ interface when a provider implements the same environment contract.
 | Use the batched navigation kernel | `from vuer_env.slam.batched import BatchedDummySlam` |
 
 The sync and async factories resolve a registered provider when given a local
-ID. With a `ws://` or `wss://` URL and a token, they load the remote client
+ID. An installed engine can override the simulator factory for the same ID
+by declaring a `vuer_env.sim_backends` entry point. Its descriptor maps IDs
+to `module:factory` strings and the factory receives the original defaults or
+typed config. Applications keep their environment ID and configuration. With
+no alternate engine installed, the registered stock provider is used. With a `ws://` or `wss://` URL and a token, they load the remote client
 and connect over WebSocket. The original import paths remain available.
+
+## Serve a simulation
+
+On the simulation host, install the environment provider and set
+`VUER_ENV_TOKEN` in the process environment. Serve the registered environment:
+
+```sh
+python -m vuer_env.transport.server example/counter-v0
+```
+
+This listens on loopback. To bind to a different interface, provide a TLS
+certificate chain and key with `--cert` and `--key`. Each authenticated client
+owns one simulation session. Install a compatible engine on the simulation
+host to select it without changing the client URL or policy.

@@ -39,6 +39,15 @@ def main(argv=None):
     play.add_argument("--seed", type=int, default=0)
     play.add_argument("--steps", type=int, default=1000)
     commands.add_parser("envs", help="list installed local environments")
+    serve = commands.add_parser(
+        "serve", help="serve a simulation provider to a remote trainer"
+    )
+    serve.add_argument("target", nargs="?", help="registered environment ID")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8767)
+    serve.add_argument("--max-clients", type=int, default=1)
+    serve.add_argument("--cert", help="TLS certificate chain")
+    serve.add_argument("--key", help="TLS private key")
     args = parser.parse_args(argv)
 
     try:
@@ -70,6 +79,16 @@ def main(argv=None):
             from vuer_env import registry
 
             print(json.dumps(registry.list(), indent=2))
+        elif args.command == "serve":
+            from vuer_env.transport.server import run_service
+
+            if not target and not args.target:
+                raise ValueError("Specify an environment ID or use --bundle")
+            if target and args.target and target != args.target:
+                raise ValueError(
+                    f"Service target must match the bundle's task {target!r}"
+                )
+            run_service(target or args.target, args)
         elif args.command == "train":
             from .training import train
 
