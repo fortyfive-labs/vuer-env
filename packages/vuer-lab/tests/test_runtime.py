@@ -54,9 +54,10 @@ class RuntimeTests(unittest.TestCase):
             "dash_prefix": "fortyfive/training",
         }
         cfg = configured(values)
-        self.assertEqual(cfg.output, "runs/baseline/cartpole-balance-v0/seed-100")
+        self.assertEqual(cfg.output, "runs/baseline/cartpole-balance-v0/seed-100/train")
         self.assertEqual(
-            cfg.dash_prefix, "fortyfive/training/baseline/cartpole-balance-v0/seed-100"
+            cfg.dash_prefix,
+            "fortyfive/training/baseline/cartpole-balance-v0/seed-100/train",
         )
         explicit = configured(
             {
@@ -67,7 +68,7 @@ class RuntimeTests(unittest.TestCase):
         )
         self.assertEqual(explicit.output, "existing/path")
         self.assertEqual(
-            explicit.dash_prefix, "fortyfive/training/bench/native/seed-100"
+            explicit.dash_prefix, "fortyfive/training/bench/native/seed-100/train"
         )
 
     def test_sweep_uses_settings_above_seed_regardless_of_grid_order(self):
@@ -82,7 +83,7 @@ class RuntimeTests(unittest.TestCase):
             {cfg.dash_prefix for cfg in sweep(base, dict(reversed(axes.items())))},
         )
         self.assertIn(
-            "fortyfive/training/baseline/cartpole-balance-v0/learning-rate-0.0003/seed-100",
+            "fortyfive/training/baseline/cartpole-balance-v0/learning-rate-0.0003/seed-100/train",
             paths,
         )
         self.assertEqual(len(paths), 4)
@@ -93,7 +94,7 @@ class RuntimeTests(unittest.TestCase):
         runs = list(sweep(config, {"seed": [100, 200]}, source=source))
         self.assertEqual(
             runs[0].dash_prefix,
-            "fortyfive/training/parity/cartpole/cartpole-balance-v0/seed-100",
+            "fortyfive/training/parity/cartpole/cartpole-balance-v0/seed-100/train",
         )
         with (
             tempfile.TemporaryDirectory() as folder,
