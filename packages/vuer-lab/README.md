@@ -27,10 +27,10 @@ machine running `vuer-lab` to authenticate that connection.
 ```sh
 vuer-lab envs
 vuer-lab train run.json
-vuer-lab play runs/baseline/env/seed-7/train/policy.pt --steps 1000
+vuer-lab play runs/baseline/env/seed-7/policy.pt --steps 1000
 ```
 
-By default, local runs live under `runs/<experiment>/<environment>/seed-<seed>/train`.
+By default, local runs live under `runs/<experiment>/<environment>/seed-<seed>`.
 The CLI mirrors the config path under `experiments/` unless the config sets
 `experiment`. For example, `experiments/locomotion/flat.json` maps to
 `locomotion/flat`. Configs elsewhere use their filename stem. Set `output`
@@ -38,7 +38,7 @@ to select an explicit directory for a single run.
 
 To sweep, write axes such as `{"seed": [100, 200], "learning_rate": [0.0003, 0.001]}`
 to `axes.json`. The swept settings form folders above the seed, such as
-`baseline/cartpole-balance-v0/learning-rate-0.0003/seed-100/train`.
+`baseline/cartpole-balance-v0/learning-rate-0.0003/seed-100`.
 
 ```sh
 vuer-lab sweep run.json axes.json > plan.jsonl
@@ -89,9 +89,10 @@ dl login
 Set `dash_prefix` to `namespace/project` to use the same experiment,
 environment, and seed hierarchy in Dash. For example, a config named
 `baseline.json` can write to
-`fortyfive/vuer-lab/baseline/cartpole-balance-v0/seed-100/train`. A supplied nested
-run path is used as written for a single run. If it ends at its seed folder,
-Vuer Lab appends `train`. Set `dash_root` to record locally.
+`fortyfive/vuer-lab/baseline/cartpole-balance-v0/seed-100`. You can supply a
+qualified run path such as `fortyfive/vuer-lab/bench/native/seed-100`, or supply
+its parent `fortyfive/vuer-lab/bench/native` and let Vuer Lab add the seed.
+Set `dash_root` to record locally.
 
 Dash records resolved training parameters, environment-step curves for PPO
 updates, rollout returns, and throughput, plus the policy checkpoint and a

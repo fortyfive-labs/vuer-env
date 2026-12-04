@@ -54,10 +54,10 @@ class RuntimeTests(unittest.TestCase):
             "dash_prefix": "fortyfive/training",
         }
         cfg = configured(values)
-        self.assertEqual(cfg.output, "runs/baseline/cartpole-balance-v0/seed-100/train")
+        self.assertEqual(cfg.output, "runs/baseline/cartpole-balance-v0/seed-100")
         self.assertEqual(
             cfg.dash_prefix,
-            "fortyfive/training/baseline/cartpole-balance-v0/seed-100/train",
+            "fortyfive/training/baseline/cartpole-balance-v0/seed-100",
         )
         explicit = configured(
             {
@@ -68,8 +68,13 @@ class RuntimeTests(unittest.TestCase):
         )
         self.assertEqual(explicit.output, "existing/path")
         self.assertEqual(
-            explicit.dash_prefix, "fortyfive/training/bench/native/seed-100/train"
+            explicit.dash_prefix, "fortyfive/training/bench/native/seed-100"
         )
+        for suffix in ("", "/seed-100/train"):
+            original = configured(
+                {**values, "dash_prefix": f"fortyfive/training/bench/native{suffix}"}
+            )
+            self.assertEqual(original.dash_prefix, explicit.dash_prefix)
 
     def test_sweep_uses_settings_above_seed_regardless_of_grid_order(self):
         base = {
@@ -83,7 +88,7 @@ class RuntimeTests(unittest.TestCase):
             {cfg.dash_prefix for cfg in sweep(base, dict(reversed(axes.items())))},
         )
         self.assertIn(
-            "fortyfive/training/baseline/cartpole-balance-v0/learning-rate-0.0003/seed-100/train",
+            "fortyfive/training/baseline/cartpole-balance-v0/learning-rate-0.0003/seed-100",
             paths,
         )
         self.assertEqual(len(paths), 4)
@@ -94,7 +99,7 @@ class RuntimeTests(unittest.TestCase):
         runs = list(sweep(config, {"seed": [100, 200]}, source=source))
         self.assertEqual(
             runs[0].dash_prefix,
-            "fortyfive/training/parity/cartpole/cartpole-balance-v0/seed-100/train",
+            "fortyfive/training/parity/cartpole/cartpole-balance-v0/seed-100",
         )
         with (
             tempfile.TemporaryDirectory() as folder,

@@ -88,7 +88,7 @@ def _run_locations(cfg: Training, variants: dict | None) -> None:
     settings = [
         _variant_segment(key, value) for key, value in sorted((variants or {}).items())
     ]
-    run_path = [*settings, seed, "train"]
+    run_path = [*settings, seed]
     if not cfg.output:
         cfg.output = str(Path("runs", *experiment, task, *run_path))
     elif variants is not None:
@@ -103,8 +103,10 @@ def _run_locations(cfg: Training, variants: dict | None) -> None:
         cfg.dash_prefix = "/".join([*parts, task, *run_path])
     elif variants is not None:
         cfg.dash_prefix = "/".join([*parts, *run_path])
-    elif parts[-1] == seed:
-        cfg.dash_prefix = "/".join([*parts, "train"])
+    elif parts[-2:] == [seed, "train"]:
+        cfg.dash_prefix = "/".join(parts[:-1])
+    elif parts[-1] != seed:
+        cfg.dash_prefix = "/".join([*parts, seed])
 
 
 def configured(
