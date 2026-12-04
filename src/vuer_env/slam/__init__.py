@@ -14,72 +14,56 @@ says why one cannot run here. ``vuer_env.slam.batched`` is the batched
 ``VecDummySlam`` (``vuer_env.slam.vec``) wraps a ``VecEnv`` with it.
 """
 
-from __future__ import annotations
+from typing import TYPE_CHECKING as _TYPE_CHECKING
 
-import importlib
+from .._exports import resolve as _resolve
 
-from .base import (
-    DRIVE_MODES,
-    NAV_KEYS,
-    NAV_STATUSES,
-    POSITION_TOLERANCE_M,
-    SLAM_METHODS,
-    SLAM_MUTATING,
-    TERMINAL,
-    YAW_TOLERANCE_RAD,
-    Slam,
-    SlamCapabilities,
-    SlamConfig,
-    nav_space,
-    parse_goal,
-)
-from .dummy import DummySlam, DummySlamConfig, StaticGrid
+if _TYPE_CHECKING:
+    from ._registry import SLAMS, make_slam, slam_class, slam_config, unavailable_reason
+    from .base import (
+        DRIVE_MODES,
+        NAV_KEYS,
+        NAV_STATUSES,
+        POSITION_TOLERANCE_M,
+        SLAM_METHODS,
+        SLAM_MUTATING,
+        TERMINAL,
+        YAW_TOLERANCE_RAD,
+        Slam,
+        SlamCapabilities,
+        SlamConfig,
+        nav_space,
+        parse_goal,
+    )
+    from .dummy import DummySlam, DummySlamConfig, StaticGrid
+    from .lidar import LidarSlam, LidarSlamConfig
 
-SLAMS = {
-    "dummy": ("vuer_env.slam.dummy", "DummySlam", "DummySlamConfig"),
-    "lidar": ("vuer_env.slam.lidar", "LidarSlam", "LidarSlamConfig"),
+
+_EXPORTS = {
+    "DRIVE_MODES": ".slam.base:DRIVE_MODES",
+    "DummySlam": ".slam.dummy:DummySlam",
+    "DummySlamConfig": ".slam.dummy:DummySlamConfig",
+    "LidarSlam": ".slam.lidar:LidarSlam",
+    "LidarSlamConfig": ".slam.lidar:LidarSlamConfig",
+    "NAV_KEYS": ".slam.base:NAV_KEYS",
+    "NAV_STATUSES": ".slam.base:NAV_STATUSES",
+    "POSITION_TOLERANCE_M": ".slam.base:POSITION_TOLERANCE_M",
+    "SLAMS": ".slam._registry:SLAMS",
+    "SLAM_METHODS": ".slam.base:SLAM_METHODS",
+    "SLAM_MUTATING": ".slam.base:SLAM_MUTATING",
+    "Slam": ".slam.base:Slam",
+    "SlamCapabilities": ".slam.base:SlamCapabilities",
+    "SlamConfig": ".slam.base:SlamConfig",
+    "StaticGrid": ".slam.dummy:StaticGrid",
+    "TERMINAL": ".slam.base:TERMINAL",
+    "YAW_TOLERANCE_RAD": ".slam.base:YAW_TOLERANCE_RAD",
+    "make_slam": ".slam._registry:make_slam",
+    "nav_space": ".slam.base:nav_space",
+    "parse_goal": ".slam.base:parse_goal",
+    "slam_class": ".slam._registry:slam_class",
+    "slam_config": ".slam._registry:slam_config",
+    "unavailable_reason": ".slam._registry:unavailable_reason",
 }
-
-
-def slam_class(kind: str) -> type[Slam]:
-    """The ``Slam`` class of a registry key."""
-    if kind not in SLAMS:
-        raise ValueError(f"slam must be one of {sorted(SLAMS)}, not {kind!r}")
-    module, name, _ = SLAMS[kind]
-    return getattr(importlib.import_module(module), name)
-
-
-def slam_config(kind: str, **fields) -> SlamConfig:
-    """The config dataclass of a registry key, with ``fields`` set."""
-    if kind not in SLAMS:
-        raise ValueError(f"slam must be one of {sorted(SLAMS)}, not {kind!r}")
-    module, _, name = SLAMS[kind]
-    return getattr(importlib.import_module(module), name)(**fields)
-
-
-def unavailable_reason(kind: str) -> str | None:
-    """None when ``kind`` can run in this process, else the reason."""
-    if kind not in SLAMS:
-        return f"unknown slam {kind!r}"
-    if kind == "lidar":
-        from .lidar import unavailable_reason as reason
-
-        return reason()
-    return None
-
-
-def make_slam(kind: str, env, config: SlamConfig | None = None, **options) -> Slam:
-    """``slam_class(kind)(env, config, **options)``."""
-    return slam_class(kind)(env, config, **options)
-
-
-def __getattr__(name):
-    if name in ("LidarSlam", "LidarSlamConfig"):
-        from . import lidar
-
-        return getattr(lidar, name)
-    raise AttributeError(name)
-
 
 __all__ = [
     "DRIVE_MODES",
@@ -106,3 +90,11 @@ __all__ = [
     "slam_config",
     "unavailable_reason",
 ]
+
+
+def __getattr__(name):
+    return _resolve(globals(), _EXPORTS, name)
+
+
+def __dir__():
+    return sorted(set(globals()) | _EXPORTS.keys())

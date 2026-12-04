@@ -1,6 +1,6 @@
 # Register a provider
 
-A provider publishes a factory under a stable environment ID. An explicit registration is enough for a standalone simulation or a test:
+A provider publishes a factory under a stable environment ID. An explicit registration is enough for a standalone simulation or a test.
 
 ```python
 from vuer_env import Env, EnvSpec, make, register
@@ -39,3 +39,21 @@ example = "example_sim.registration:register_envs"
 ```
 
 Two providers for the same environment contract should expose compatible action and observation spaces, fixed-step behavior, and reset and termination semantics. Third-party packages can distribute their engines separately from the Vuer Env client.
+
+## Install an alternate simulation engine
+
+Provide a lightweight mapping that names the task IDs your engine implements.
+
+```python
+# in faster_engine/registration.py
+SIMULATION_FACTORIES = {
+    "example/counter-v0": "faster_engine.runtime:make_counter",
+}
+```
+
+```toml
+[project.entry-points."vuer_env.sim_backends"]
+faster-engine = "faster_engine.registration:SIMULATION_FACTORIES"
+```
+
+The stock task registration still defines the ID and its defaults or typed config. When the alternate engine is installed, `make()` calls the alternate factory with that same configuration. Install one alternate engine for a given ID. Install the engine on the machine that owns physics. Local applications keep their task IDs, and remote trainers keep their service URLs.

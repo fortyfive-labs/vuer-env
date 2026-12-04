@@ -27,11 +27,11 @@ import importlib
 import importlib.metadata
 import inspect
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from typing import Any
 
-from .adapters import AsyncFromSync, SyncFromAsync
 from .interface import AsyncEnv, Env, EnvConfig
 
 __all__ = [
@@ -46,6 +46,7 @@ __all__ = [
 ]
 
 ENTRY_POINT_GROUP = "vuer_env.envs"
+SIM_BACKEND_GROUP = "vuer_env.sim_backends"
 
 
 @dataclass(frozen=True)
@@ -191,8 +192,10 @@ def spec(env_id: str, **overrides):
 
 def make(env_id: str, **overrides) -> Env:
     """Build the env of ``env_id`` as a sync ``Env``. Keywords override the defaults."""
-    entry = get(env_id)
+    entry = _runtime_entry(get(env_id))
     if _is_async_entry(entry):
+        from .adapters import SyncFromAsync
+
         return SyncFromAsync.create(lambda: entry.build(**overrides))
     return entry.build(**overrides)
 
@@ -202,11 +205,48 @@ async def make_async(env_id: str, **overrides) -> AsyncEnv:
 
     A sync env is built and run on its own worker thread (``AsyncFromSync``).
     """
-    entry = get(env_id)
+    entry = _runtime_entry(get(env_id))
     if _is_async_entry(entry):
         env = entry.build(**overrides)
         return await env if inspect.isawaitable(env) else env
+
+    from .adapters import AsyncFromSync
+
     return await AsyncFromSync.create(lambda: entry.build(**overrides))
+
+
+@lru_cache(maxsize=1)
+def _sim_backends() -> dict[str, str]:
+    """Load provider manifests. Factory modules remain unloaded until selected."""
+    backends = {}
+    for plugin in importlib.metadata.entry_points(group=SIM_BACKEND_GROUP):
+        factories = plugin.load()
+        if not isinstance(factories, Mapping):
+            raise TypeError(
+                f"Simulation provider {plugin.name!r} must expose a mapping"
+            )
+        for env_id, factory in factories.items():
+            if (
+                not isinstance(env_id, str)
+                or not isinstance(factory, str)
+                or ":" not in factory
+            ):
+                raise TypeError(
+                    f"Simulation provider {plugin.name!r} requires env IDs and module:factory strings"
+                )
+            if env_id in backends:
+                raise ValueError(
+                    f"Multiple installed simulation providers for {env_id!r}"
+                )
+            backends[env_id] = factory
+    return backends
+
+
+def _runtime_entry(entry: EnvEntry) -> EnvEntry:
+    if entry.kind != "sim":
+        return entry
+    alternate = _sim_backends().get(entry.id)
+    return entry if alternate is None else replace(entry, entry_point=alternate)
 
 
 def _is_async_entry(entry: EnvEntry) -> bool:

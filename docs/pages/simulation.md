@@ -26,4 +26,20 @@ with make("wss://simulation.example.com/env", token=os.environ["VUER_ENV_TOKEN"]
     result = env.step(env.action_space.sample())
 ```
 
-The Python service that exposes your simulator must implement the Vuer Env WebSocket protocol. Use `wss://` when connecting over a network. Keep the connection token in the process environment or your deployment's secret store.
+## Host a registered simulator
+
+Install the provider on the simulation machine, set `VUER_ENV_TOKEN`, and start the registered service.
+
+```sh
+python -m vuer_env.transport.server example/counter-v0
+```
+
+For a Vuer Lab task bundle, install the task provider and Vuer Lab on the server. Launch the task with its downloaded bundle.
+
+```sh
+vuer-lab --bundle ./cartpole serve
+```
+
+Both commands listen on `127.0.0.1:8767` by default. To listen on a network interface, pass `--host`, `--cert`, and `--key` and connect with `wss://`. Each authenticated client owns one environment. Set `--max-clients` to control how many simulation instances the host can open concurrently.
+
+The server describes the observation and action spaces to the client. It owns simulation state and handles `reset`, `step`, and `close`. It accepts only registered simulation environments. An alternate engine installed on the server can use the same task ID and endpoint.
