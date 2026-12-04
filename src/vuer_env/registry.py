@@ -216,37 +216,46 @@ async def make_async(env_id: str, **overrides) -> AsyncEnv:
 
 
 @lru_cache(maxsize=1)
-def _sim_backends() -> dict[str, str]:
+def _sim_backends() -> dict[str, str | None]:
     """Load provider manifests. Factory modules remain unloaded until selected."""
     backends = {}
     for plugin in importlib.metadata.entry_points(group=SIM_BACKEND_GROUP):
-        factories = plugin.load()
-        if not isinstance(factories, Mapping):
-            raise TypeError(
-                f"Simulation provider {plugin.name!r} must expose a mapping"
+        try:
+            factories = plugin.load()
+            if not isinstance(factories, Mapping):
+                raise TypeError("expected a mapping of environment IDs to factories")
+        except Exception as error:
+            warnings.warn(
+                f"vuer_env: simulation provider {plugin.name!r} failed: {error!r}",
+                RuntimeWarning,
+                stacklevel=2,
             )
+            continue
         for env_id, factory in factories.items():
-            if (
-                not isinstance(env_id, str)
-                or not isinstance(factory, str)
-                or ":" not in factory
-            ):
-                raise TypeError(
-                    f"Simulation provider {plugin.name!r} requires env IDs and module:factory strings"
+            if not isinstance(env_id, str):
+                warnings.warn(
+                    f"vuer_env: simulation provider {plugin.name!r} has a non-string environment ID",
+                    RuntimeWarning,
+                    stacklevel=2,
                 )
-            if env_id in backends:
-                raise ValueError(
-                    f"Multiple installed simulation providers for {env_id!r}"
-                )
-            backends[env_id] = factory
+                continue
+            if env_id in backends or not isinstance(factory, str) or ":" not in factory:
+                backends[env_id] = None
+            else:
+                backends[env_id] = factory
     return backends
 
 
 def _runtime_entry(entry: EnvEntry) -> EnvEntry:
     if entry.kind != "sim":
         return entry
-    alternate = _sim_backends().get(entry.id)
-    return entry if alternate is None else replace(entry, entry_point=alternate)
+    backends = _sim_backends()
+    if entry.id not in backends:
+        return entry
+    alternate = backends[entry.id]
+    if alternate is None:
+        raise ValueError(f"Invalid or multiple installed simulation providers for {entry.id!r}")
+    return replace(entry, entry_point=alternate)
 
 
 def _is_async_entry(entry: EnvEntry) -> bool:

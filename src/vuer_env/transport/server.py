@@ -59,10 +59,14 @@ def serve_simulation(
                 return
             clients += 1
             admitted = True
-            env = await registry.make_async(env_id)
-            if env.spec is None or env.spec.backend != "sim":
-                raise ValueError(f"{env_id!r} did not construct a simulator")
-            await reply(True, result={"backend_kind": "sim", "describe": True})
+            await reply(
+                True,
+                result={
+                    "backend_kind": "sim",
+                    "describe": True,
+                    "simulation_startup": True,
+                },
+            )
             async for payload in connection:
                 frame = decode(payload)
                 request = frame.get("id")
@@ -73,11 +77,34 @@ def serve_simulation(
                 op = frame["op"]
                 if op == "close" and not args:
                     closing, env = env, None
-                    await closing.close()
+                    if closing is not None:
+                        await closing.close()
                     await reply(True, result={})
                     return
-                result = await _dispatch(env, op, args)
-                await reply(True, result=plain(result))
+                try:
+                    if env is None:
+                        if op != "describe" or args:
+                            raise ProtocolError(
+                                "Describe the simulation before using it"
+                            )
+                        env = await registry.make_async(env_id)
+                        if env.spec is None or env.spec.backend != "sim":
+                            raise ValueError(
+                                f"{env_id!r} did not construct a simulator"
+                            )
+                    result = await _dispatch(env, op, args)
+                except (ValueError, TypeError):
+                    log.debug("Simulation operation rejected", exc_info=True)
+                    await reply(False, error="Simulation operation rejected")
+                    return
+                try:
+                    await reply(True, result=plain(result))
+                except ProtocolError:
+                    await reply(
+                        False,
+                        error="Simulation response cannot be represented by the wire protocol",
+                    )
+                    return
         except (ConnectionClosed, asyncio.TimeoutError):
             pass
         except (ProtocolError, ValueError, TypeError):

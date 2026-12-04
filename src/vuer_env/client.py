@@ -490,7 +490,8 @@ async def make(url="ws://127.0.0.1:8767", *, token, timeout=2.0):
     env = AsyncRobotEnv(connection, timeout=timeout, auth=auth)
     if auth.get("describe"):
         try:
-            description = await env._request("describe")
+            startup_timeout = max(timeout, 60.0) if auth.get("simulation_startup") is True else timeout
+            description = await env._request("describe", timeout=startup_timeout)
         except BaseException:
             await env._connection.close()
             await env._reader

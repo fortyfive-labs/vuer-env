@@ -42,4 +42,6 @@ vuer-lab --bundle ./cartpole serve
 
 Both commands listen on `127.0.0.1:8767` by default. To listen on a network interface, pass `--host`, `--cert`, and `--key` and connect with `wss://`. Each authenticated client owns one environment. Set `--max-clients` to control how many simulation instances the host can open concurrently.
 
+Simulator construction gets a separate startup deadline from ordinary `reset` and `step` calls. WebSocket messages are limited to 1 MiB and support finite numeric observations and string-keyed mappings.
+
 The server describes the observation and action spaces to the client. It owns simulation state and handles `reset`, `step`, and `close`. It accepts only registered simulation environments. An alternate engine installed on the server can use the same task ID and endpoint.
