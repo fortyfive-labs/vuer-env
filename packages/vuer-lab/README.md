@@ -3,11 +3,13 @@
 Train and evaluate policies against a local `vuer-env` provider or a remote
 environment service. Training parameters and sweeps use `params-proto`.
 
-From the repository root, install both packages in a Python environment.
+Install Vuer Lab from PyPI. Its dependencies include Vuer Env.
 
 ```sh
-uv pip install . ./packages/vuer-lab
+python -m pip install vuer-lab
 ```
+
+To install both packages from source, run `uv pip install . ./packages/vuer-lab` from the repository root.
 
 Supply a registered local environment ID or a WebSocket URL in `run.json`.
 Local training can run several independent environments in one process. A

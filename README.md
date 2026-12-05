@@ -12,11 +12,13 @@ groups `vuer_env.envs` and `vuer_env.vec_envs`. The
 `vuer_env.sensors` module provides typed camera intrinsics, optical poses,
 vignettes, and named sensor suites.
 
-Install the integration layer in your Python environment:
+Install the integration layer from PyPI.
 
 ```sh
-python -m pip install .
+python -m pip install vuer-env
 ```
+
+Use `python -m pip install .` to install from a checkout.
 
 For local simulation, also install the environment provider for your simulator
 and model. The provider registers an environment ID, which you pass to
