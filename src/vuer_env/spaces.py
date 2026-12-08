@@ -62,13 +62,13 @@ def from_description(data: Mapping[str, Any]) -> Space:
 
 
 def from_wire(value, space):
-    """Turn lists back into arrays where the space says the value is an array."""
+    """Turn lists (or binary arrays) into arrays of the space's dtype where it is a Box."""
     if isinstance(space, Dict) and isinstance(value, dict):
         return {
             key: from_wire(item, space.spaces[key]) if key in space.spaces else item
             for key, item in value.items()
         }
-    if isinstance(space, Box) and isinstance(value, list):
+    if isinstance(space, Box) and isinstance(value, (list, np.ndarray)):
         try:
             return np.asarray(value, dtype=space.dtype)
         except (TypeError, ValueError):

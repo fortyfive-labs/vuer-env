@@ -38,7 +38,7 @@ Start the server with the registered ID and the socket path.
 python -m vuer_env.transport.shm_server example/counter-v0 --socket /run/vuer/sim.sock
 ```
 
-Requests and replies use the same messages as the WebSocket service. Array observations do not pass through the socket. The server writes every `Box` leaf of the observation into a memory file that it shares with the client once, when the client connects. The client maps it read-only. A 480×640 RGB image therefore needs no encoding, and the 1 MiB message limit of the WebSocket service does not apply to it.
+Requests and replies use the same messages as the WebSocket service. Array observations do not pass through the socket. The server writes every `Box` leaf of the observation into a memory file that it shares with the client once, when the client connects. The client maps it read-only. A 480×640 RGB image therefore needs no encoding or copy through the socket.
 
 By default each `reset` and `step` returns copies of the arrays, as with the other targets. Pass `copy=False` to receive read-only views of the shared buffer instead. A view changes on the next `reset` or `step`, so copy anything that you keep.
 
@@ -90,6 +90,8 @@ vuer-lab --bundle ./cartpole serve --socket /run/vuer/cartpole.sock
 
 Both WebSocket commands listen on `127.0.0.1:8767` by default. To listen on a network interface, pass `--host`, `--cert`, and `--key` and connect with `wss://`. Each authenticated client owns one environment. Set `--max-clients` to control how many simulation instances the host can open concurrently.
 
-Simulator construction gets a separate startup deadline from ordinary `reset` and `step` calls. WebSocket messages are limited to 1 MiB and support finite numeric observations and string-keyed mappings.
+Simulator construction gets a separate startup deadline from ordinary `reset` and `step` calls. Messages support finite numeric values and string-keyed mappings. Client requests are limited to 1 MiB.
+
+Observation arrays, such as camera images, travel as binary: each array is sent as its dtype, shape and raw bytes, and arrives as a NumPy array of the same dtype. Replies that carry them may be up to 64 MiB, which fits several 1280×720 RGB cameras per step. The server offers this when the client authenticates, and the client accepts it when it fetches the description. With an older client or server on the other side, observations are sent as nested lists within the 1 MiB limit, as before. `info`, rewards and actions are always plain data.
 
 The server describes the observation and action spaces to the client. It owns simulation state and handles `reset`, `step`, and `close`. It accepts only registered simulation environments. An alternate engine installed on the server can use the same task ID and endpoint.

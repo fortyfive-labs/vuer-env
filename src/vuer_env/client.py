@@ -12,7 +12,8 @@ from websockets.asyncio.client import connect
 from . import spaces
 from .interface import AsyncEnv, EnvSpec
 from .protocol import (
-    MAX_MESSAGE_BYTES,
+    ARRAYS,
+    MAX_ARRAY_MESSAGE_BYTES,
     VERSION,
     ProtocolError,
     RemoteError,
@@ -54,6 +55,8 @@ class AsyncRobotEnv(AsyncEnv):
         self.sensor_stream = bool(auth.get("sensor_stream"))
         # The server can coalesce state topics into one frame per tick (see streaming).
         self.sensor_state_frames = bool(auth.get("sensor_state_frames"))
+        # Observation arrays arrive as binary when the server offers it (camera images).
+        self._arrays = auth.get("arrays") == ARRAYS
         self.buffer = SampleBuffer()
         self._pending = {}
         self._updates = OrderedDict()
@@ -100,7 +103,7 @@ class AsyncRobotEnv(AsyncEnv):
     async def _read(self):
         try:
             async for frame in self._connection:
-                response = decode(frame)
+                response = decode(frame, arrays=self._arrays)
                 if response.get("event") == "state":
                     frame = response.get("samples")
                     if not isinstance(frame, dict):
@@ -331,9 +334,13 @@ class AsyncRobotEnv(AsyncEnv):
 
     async def describe(self):
         """Fetch ``{spec, action_space, observation_space}`` again and update the cache."""
-        description = await self._request("describe")
+        description = await self._request("describe", self._describe_args())
         self._set_description(description)
         return description
+
+    def _describe_args(self):
+        """Opt in to binary arrays; only sent to a server that offered them."""
+        return {"arrays": ARRAYS} if self._arrays else None
 
     async def reset(self, *, seed=None, options=None):
         result = await self._request("reset", {"seed": seed, "options": plain(options)})
@@ -464,7 +471,9 @@ async def make(url="ws://127.0.0.1:8767", *, token, timeout=2.0):
         url,
         open_timeout=timeout,
         close_timeout=1,
-        max_size=MAX_MESSAGE_BYTES,
+        # Replies may carry camera images; decode() still holds a server that did not
+        # offer binary arrays to MAX_MESSAGE_BYTES.
+        max_size=MAX_ARRAY_MESSAGE_BYTES,
         max_queue=4,
         compression=None,
         proxy=None,
@@ -491,7 +500,9 @@ async def make(url="ws://127.0.0.1:8767", *, token, timeout=2.0):
     if auth.get("describe"):
         try:
             startup_timeout = max(timeout, 60.0) if auth.get("simulation_startup") is True else timeout
-            description = await env._request("describe", timeout=startup_timeout)
+            description = await env._request(
+                "describe", env._describe_args(), timeout=startup_timeout
+            )
         except BaseException:
             await env._connection.close()
             await env._reader
