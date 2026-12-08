@@ -6,6 +6,17 @@ def is_remote(target):
     return isinstance(target, str) and target.startswith(("ws://", "wss://"))
 
 
+def is_shared_memory(target):
+    """True when ``target`` is a ``shm:///path/to/socket`` on this machine."""
+    return isinstance(target, str) and target.startswith("shm://")
+
+
+def _shared_memory_options(target, token, timeout, overrides):
+    if overrides.keys() - {"copy"}:
+        raise TypeError(f"shared-memory target {target!r} takes only token, timeout and copy")
+    return {"token": token, "timeout": 2.0 if timeout is None else timeout, **overrides}
+
+
 def _remote_options(target, token, timeout, overrides):
     if overrides:
         raise TypeError(f"remote target {target!r} takes only token and timeout")
@@ -21,13 +32,22 @@ def _local_options(target, token, timeout, overrides):
 
 
 def make(target="ws://127.0.0.1:8767", *, token=None, timeout=None, **overrides):
-    """Make a blocking env: local by registry id, or remote by ``ws://``/``wss://`` URL.
+    """Make a blocking env: local by registry id, remote by ``ws://``/``wss://`` URL,
+    or in another process on this machine by ``shm:///path/to/socket``.
 
     ``make("fortyfive/s1-tabletop-mujoco-v0", **overrides)`` builds the env in
     this process. ``make("ws://host:8767", token=...)`` connects to an env server
-    (``timeout`` in seconds, default 2) and returns ``RobotEnv``. Both return an
-    ``Env``. No robot SDK or motion is initialized.
+    (``timeout`` in seconds, default 2) and returns ``RobotEnv``.
+    ``make("shm:///run/vuer-env/sim.sock")`` connects to a shared-memory server
+    (``vuer_env.transport.shm_server``; ``token`` only if it requires one,
+    ``copy=False`` for read-only observation views). All return an ``Env``.
+    No robot SDK or motion is initialized.
     """
+    if is_shared_memory(target):
+        options = _shared_memory_options(target, token, timeout, overrides)
+        from ..transport.shm_client import connect
+
+        return connect(target, **options)
     if not is_remote(target):
         options = _local_options(target, token, timeout, overrides)
         from ..registry import make as make_local

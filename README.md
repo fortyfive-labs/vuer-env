@@ -42,7 +42,9 @@ by declaring a `vuer_env.sim_backends` entry point. Its descriptor maps IDs
 to `module:factory` strings and the factory receives the original defaults or
 typed config. Applications keep their environment ID and configuration. With
 no alternate engine installed, the registered stock provider is used. With a `ws://` or `wss://` URL and a token, they load the remote client
-and connect over WebSocket. The original import paths remain available.
+and connect over WebSocket. With a `shm:///path/to/socket` target, they connect
+to a simulation in another process or container on the same Linux machine and
+read array observations from shared memory. The original import paths remain available.
 
 ## Serve a simulation
 
@@ -57,3 +59,10 @@ This listens on loopback. To bind to a different interface, provide a TLS
 certificate chain and key with `--cert` and `--key`. Each authenticated client
 owns one simulation session. Install a compatible engine on the simulation
 host to select it without changing the client URL or policy.
+
+To serve a policy container on the same machine, listen on a Unix socket in a
+directory that both containers mount, and connect with `shm:///run/vuer/sim.sock`.
+
+```sh
+python -m vuer_env.transport.shm_server example/counter-v0 --socket /run/vuer/sim.sock
+```

@@ -3,7 +3,13 @@
 from typing import TYPE_CHECKING as _TYPE_CHECKING
 
 from ._exports import resolve as _resolve
-from .core._factory import _local_options, _remote_options, is_remote
+from .core._factory import (
+    _local_options,
+    _remote_options,
+    _shared_memory_options,
+    is_remote,
+    is_shared_memory,
+)
 
 if _TYPE_CHECKING:
     from .client import AsyncRobotEnv as AsyncRobotEnv
@@ -16,8 +22,15 @@ async def make(target="ws://127.0.0.1:8767", *, token=None, timeout=None, **over
     ``await make("fortyfive/s1-tabletop-mujoco-v0", **overrides)`` builds the env
     in this process (it runs on its own thread). ``await make("ws://host:8767",
     token=...)`` connects to an env server (``timeout`` in seconds, default 2) and
-    returns ``AsyncRobotEnv``. Both return an ``AsyncEnv``.
+    returns ``AsyncRobotEnv``. ``await make("shm:///run/vuer-env/sim.sock")``
+    connects to a shared-memory server on this machine and returns
+    ``AsyncSharedMemoryEnv``. All return an ``AsyncEnv``.
     """
+    if is_shared_memory(target):
+        options = _shared_memory_options(target, token, timeout, overrides)
+        from .transport.shm_client import connect_async
+
+        return await connect_async(target, **options)
     if not is_remote(target):
         options = _local_options(target, token, timeout, overrides)
         from .registry import make_async as make_local
