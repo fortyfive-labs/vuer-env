@@ -77,9 +77,16 @@ def from_wire(value, space):
 
 
 def _decode(name: str, value: Any) -> Any:
-    """Undo describe() encodings: None bounds are infinite, lists become tuples or arrays."""
-    if name in ("low", "high", "position_low", "position_high") and isinstance(value, list):
+    """Undo describe() encodings: None bounds are infinite, lists become tuples or arrays.
+
+    A bound may also be one number (or None) for every element; see ``Box.describe``.
+    """
+    if name in ("low", "high", "position_low", "position_high") and (
+        isinstance(value, list) or value is None
+    ):
         fill = -np.inf if "low" in name else np.inf
+        if value is None:
+            return fill
         return np.array([fill if v is None else v for v in value], dtype=np.float64)
     if isinstance(value, list):
         return tuple(value)
@@ -154,6 +161,9 @@ def _rng(rng):
     return rng if rng is not None else np.random.default_rng()
 
 
+UNIFORM_BOUND_MIN_SIZE = 1024
+
+
 def _bound(value, shape):
     """Broadcast a bound to ``shape``; a flat list from describe() is reshaped first."""
     array = np.asarray(value, dtype=np.float64)
@@ -204,7 +214,12 @@ class Box(Space):
 
     def describe(self):
         def bound(array):
-            return [None if math.isinf(v) else float(v) for v in array.ravel()]
+            values = array.ravel()
+            # A large array with one bound everywhere (an image) is described by
+            # that bound, so its description stays within a protocol message.
+            if values.size > UNIFORM_BOUND_MIN_SIZE and bool((values == values[0]).all()):
+                return None if math.isinf(values[0]) else float(values[0])
+            return [None if math.isinf(v) else float(v) for v in values]
 
         return {
             "kind": self.kind,
