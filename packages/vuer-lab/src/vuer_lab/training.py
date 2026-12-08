@@ -16,7 +16,7 @@ import torch
 from vuer_env import make, registry
 
 from .algorithms import PPO
-from .config import Training, configured, is_remote
+from .config import Training, configured, is_remote, is_shared_memory
 from .dash import open_run, start_run
 from .policy import ActorCritic, action_to_env, observation_groups, space_signature
 from .rollout import Rollout
@@ -29,16 +29,18 @@ class OnPolicyAlgorithm(Protocol):
 
 
 def open_env(target):
-    remote = is_remote(target)
-    token = os.environ.get("VUER_ENV_TOKEN") if remote else None
+    """Open ``target``: a registered id (this process), a ``ws://``/``wss://`` URL
+    (another machine) or a ``shm:///path`` socket (another container on this machine)."""
+    remote, shared = is_remote(target), is_shared_memory(target)
+    token = os.environ.get("VUER_ENV_TOKEN") if remote or shared else None
     if remote and not token:
         raise ValueError("Set VUER_ENV_TOKEN when connecting to a remote simulator")
-    if not remote and registry.get(target).kind == "robot":
+    if not (remote or shared) and registry.get(target).kind == "robot":
         raise ValueError("vuer-lab requires a simulation environment")
-    provider = make(target, token=token)
+    provider = make(target, token=token or None)
     kind = getattr(provider.spec, "backend", None)
     service_kind = getattr(provider, "backend_kind", None)
-    if kind == "robot" or (remote and (service_kind or kind) != "sim"):
+    if kind == "robot" or ((remote or shared) and (service_kind or kind) != "sim"):
         provider.close()
         raise ValueError("vuer-lab requires a simulation environment")
     return provider

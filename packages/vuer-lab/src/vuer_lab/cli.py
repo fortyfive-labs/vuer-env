@@ -40,9 +40,14 @@ def main(argv=None):
     play.add_argument("--steps", type=int, default=1000)
     commands.add_parser("envs", help="list installed local environments")
     serve = commands.add_parser(
-        "serve", help="serve a simulation provider to a remote trainer"
+        "serve",
+        help="serve a simulation to a trainer in another container or on another machine",
     )
     serve.add_argument("target", nargs="?", help="registered environment ID")
+    serve.add_argument(
+        "--socket",
+        help="serve over shared memory on this Unix socket (shm://SOCKET) instead of WebSocket",
+    )
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8767)
     serve.add_argument("--max-clients", type=int, default=1)
@@ -80,15 +85,24 @@ def main(argv=None):
 
             print(json.dumps(registry.list(), indent=2))
         elif args.command == "serve":
-            from vuer_env.transport.server import run_service
-
             if not target and not args.target:
                 raise ValueError("Specify an environment ID or use --bundle")
             if target and args.target and target != args.target:
                 raise ValueError(
                     f"Service target must match the bundle's task {target!r}"
                 )
-            run_service(target or args.target, args)
+            if args.socket:
+                from vuer_env.transport import shm_server
+
+                if args.cert or args.key:
+                    raise ValueError("--cert and --key apply to WebSocket serving only")
+                shm_server.run_service(
+                    target or args.target, args.socket, max_clients=args.max_clients
+                )
+            else:
+                from vuer_env.transport.server import run_service
+
+                run_service(target or args.target, args)
         elif args.command == "train":
             from .training import train
 
