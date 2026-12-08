@@ -11,11 +11,27 @@ from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
 from .. import registry
-from ..protocol import MAX_MESSAGE_BYTES, VERSION, ProtocolError, decode, encode, plain
+from ..protocol import (
+    ARRAYS,
+    MAX_MESSAGE_BYTES,
+    VERSION,
+    ProtocolError,
+    decode,
+    encode,
+    plain,
+)
 from ._ops import arguments as _arguments
 from ._ops import dispatch as _dispatch
 
 log = logging.getLogger(__name__)
+
+
+def _wire(result, arrays):
+    """Plain reply data; with ``arrays``, observation arrays stay binary."""
+    if not arrays or "observation" not in result:
+        return plain(result)
+    rest = plain({key: value for key, value in result.items() if key != "observation"})
+    return {**rest, "observation": plain(result["observation"], arrays=True)}
 
 
 def serve_simulation(
@@ -36,10 +52,11 @@ def serve_simulation(
         env = None
         admitted = False
         sequence = 0
+        arrays = False  # binary arrays, after the client opts in
 
         async def reply(ok, **data):
             await connection.send(
-                encode({"v": VERSION, "id": sequence, "ok": ok, **data})
+                encode({"v": VERSION, "id": sequence, "ok": ok, **data}, arrays=arrays)
             )
 
         try:
@@ -65,6 +82,7 @@ def serve_simulation(
                     "backend_kind": "sim",
                     "describe": True,
                     "simulation_startup": True,
+                    "arrays": ARRAYS,
                 },
             )
             async for payload in connection:
@@ -75,6 +93,8 @@ def serve_simulation(
                 args = _arguments(frame, request)
                 sequence = request
                 op = frame["op"]
+                if op == "describe" and args == {"arrays": ARRAYS}:
+                    arrays, args = True, {}
                 if op == "close" and not args:
                     closing, env = env, None
                     if closing is not None:
@@ -98,7 +118,7 @@ def serve_simulation(
                     await reply(False, error="Simulation operation rejected")
                     return
                 try:
-                    await reply(True, result=plain(result))
+                    await reply(True, result=_wire(result, arrays))
                 except ProtocolError:
                     await reply(
                         False,
