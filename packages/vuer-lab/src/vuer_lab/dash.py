@@ -5,7 +5,7 @@ import os
 from contextlib import nullcontext
 from urllib.parse import urlsplit, urlunsplit
 
-from .config import is_remote
+from .config import is_remote, is_shared_memory
 
 METRICS = {
     "rollout": {
@@ -56,7 +56,11 @@ def open_run(config):
         tags=[
             "vuer-lab",
             "ppo",
-            "remote-env" if is_remote(config.target) else "local-env",
+            "remote-env"
+            if is_remote(config.target)
+            else "shared-memory-env"
+            if is_shared_memory(config.target)
+            else "local-env",
         ],
         metadata={"runner": "vuer-lab"},
         **options,

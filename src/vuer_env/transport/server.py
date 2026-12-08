@@ -11,9 +11,9 @@ from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
 from .. import registry
-from ..interface import describe_env
 from ..protocol import MAX_MESSAGE_BYTES, VERSION, ProtocolError, decode, encode, plain
-from ..spaces import from_wire
+from ._ops import arguments as _arguments
+from ._ops import dispatch as _dispatch
 
 log = logging.getLogger(__name__)
 
@@ -135,40 +135,6 @@ def serve_simulation(
         compression=None,
         close_timeout=1,
     )
-
-
-def _arguments(frame, request):
-    args = frame.get("args")
-    if (
-        set(frame) != {"v", "id", "op", "args"}
-        or type(frame["id"]) is not int
-        or frame["id"] != request
-        or not isinstance(frame["op"], str)
-        or not isinstance(args, dict)
-    ):
-        raise ProtocolError("Invalid simulation request")
-    return args
-
-
-async def _dispatch(env, op, args):
-    if op == "describe" and not args:
-        return describe_env(env)
-    if op == "ping" and not args:
-        return {}
-    if op == "reset" and args.keys() <= {"seed", "options"}:
-        observation, info = await env.reset(**args)
-        return {"observation": observation, "info": info}
-    if op == "step" and "action" in args and args.keys() <= {"action", "modes", "dt"}:
-        args["action"] = from_wire(args["action"], env.action_space)
-        observation, reward, terminated, truncated, info = await env.step(**args)
-        return {
-            "observation": observation,
-            "reward": reward,
-            "terminated": terminated,
-            "truncated": truncated,
-            "info": info,
-        }
-    raise ProtocolError("Unknown simulation operation")
 
 
 def add_service_options(parser):

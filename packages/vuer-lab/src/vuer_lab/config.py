@@ -55,6 +55,11 @@ def is_remote(target: str) -> bool:
     return target.startswith(("ws://", "wss://"))
 
 
+def is_shared_memory(target: str) -> bool:
+    """A simulation in another process or container on this machine (``shm:///path``)."""
+    return target.startswith("shm://")
+
+
 def experiment_from(source: str | Path) -> str:
     """Mirror an entrypoint under experiments/, or use its filename."""
     path = Path(source)
@@ -75,6 +80,8 @@ def _target_segment(target: str) -> str:
     if is_remote(target):
         endpoint = urlsplit(target)
         return _segment(f"{endpoint.hostname or 'remote'}{endpoint.path.rstrip('/')}")
+    if is_shared_memory(target):
+        return _segment(f"shm-{Path(target[len('shm://'):]).stem}")
     return _segment(target.rsplit("/", 1)[-1])
 
 

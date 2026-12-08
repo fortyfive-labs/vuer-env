@@ -1,4 +1,12 @@
-# Run locally or remotely
+# Run in process, across containers, or across machines
+
+The same `make(target)` call reaches a simulation in three ways. The returned environment has the same spaces, `reset`, `step`, and `close`, and a policy does not need to know which one it uses.
+
+| Target | Where the simulation runs | Transport |
+| --- | --- | --- |
+| `example/counter-v0` | This Python process | Direct calls |
+| `shm:///run/vuer/sim.sock` | Another process or container on this machine | Unix socket and a shared-memory observation buffer |
+| `wss://simulation.example.com/env` | Another machine | WebSocket |
 
 ## Local provider
 
@@ -11,6 +19,45 @@ env = make("example/counter-v0")
 ```
 
 See [Register a provider](providers.md) for a complete local example.
+
+## Shared memory
+
+Use a `shm://` target when the simulator and the policy run in separate processes or containers on one Linux machine, for example a simulator image with Isaac Sim or MuJoCo and a policy image with its own CUDA stack. The path after `shm://` is the absolute path of the server's Unix socket.
+
+```python
+from vuer_env import make
+
+with make("shm:///run/vuer/sim.sock") as env:
+    obs, info = env.reset(seed=100)
+    result = env.step(env.action_space.sample())
+```
+
+Start the server with the registered ID and the socket path.
+
+```sh
+python -m vuer_env.transport.shm_server example/counter-v0 --socket /run/vuer/sim.sock
+```
+
+Requests and replies use the same messages as the WebSocket service. Array observations do not pass through the socket. The server writes every `Box` leaf of the observation into a memory file that it shares with the client once, when the client connects. The client maps it read-only. A 480×640 RGB image therefore needs no encoding, and the 1 MiB message limit of the WebSocket service does not apply to it.
+
+By default each `reset` and `step` returns copies of the arrays, as with the other targets. Pass `copy=False` to receive read-only views of the shared buffer instead. A view changes on the next `reset` or `step`, so copy anything that you keep.
+
+```python
+env = make("shm:///run/vuer/sim.sock", copy=False)
+```
+
+To connect two containers, mount the same host directory into both and run both as the same user. The server creates the socket with mode `0600`.
+
+```sh
+docker run --user 1000:1000 -v /run/vuer:/run/vuer sim-image \
+  python -m vuer_env.transport.shm_server example/counter-v0 --socket /run/vuer/sim.sock
+docker run --user 1000:1000 -v /run/vuer:/run/vuer policy-image \
+  python policy.py shm:///run/vuer/sim.sock
+```
+
+The containers do not need `--ipc=host`: the memory file travels over the socket. Set `VUER_ENV_TOKEN` on both sides to require a token as well. Set `--max-clients` to allow several clients, each with its own simulation instance and buffer. A client that disconnects closes its simulation.
+
+The shared-memory transport needs Linux. The server seals the memory file against writes from other processes on Linux 5.1 or later.
 
 ## Remote service
 
@@ -34,13 +81,14 @@ Install the provider on the simulation machine, set `VUER_ENV_TOKEN`, and start 
 python -m vuer_env.transport.server example/counter-v0
 ```
 
-For a Vuer Lab task bundle, install the task provider and Vuer Lab on the server. Launch the task with its downloaded bundle.
+For a Vuer Lab task bundle, install the task provider and Vuer Lab on the server. Launch the task with its downloaded bundle. Add `--socket PATH` to serve it over shared memory instead.
 
 ```sh
 vuer-lab --bundle ./cartpole serve
+vuer-lab --bundle ./cartpole serve --socket /run/vuer/cartpole.sock
 ```
 
-Both commands listen on `127.0.0.1:8767` by default. To listen on a network interface, pass `--host`, `--cert`, and `--key` and connect with `wss://`. Each authenticated client owns one environment. Set `--max-clients` to control how many simulation instances the host can open concurrently.
+Both WebSocket commands listen on `127.0.0.1:8767` by default. To listen on a network interface, pass `--host`, `--cert`, and `--key` and connect with `wss://`. Each authenticated client owns one environment. Set `--max-clients` to control how many simulation instances the host can open concurrently.
 
 Simulator construction gets a separate startup deadline from ordinary `reset` and `step` calls. WebSocket messages are limited to 1 MiB and support finite numeric observations and string-keyed mappings.
 

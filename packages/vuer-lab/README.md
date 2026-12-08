@@ -11,10 +11,18 @@ python -m pip install vuer-lab
 
 To install both packages from source, run `uv pip install . ./packages/vuer-lab` from the repository root.
 
-Supply a registered local environment ID or a WebSocket URL in `run.json`.
+Supply one of three targets in `run.json`:
+
+- a registered environment ID, to run the simulation in the training process;
+- `shm:///path/to/socket`, to reach a simulation in another process or
+  container on the same machine through shared memory;
+- a `ws://` or `wss://` URL, to reach a simulation on another machine.
+
 Local training can run several independent environments in one process. A
-remote URL identifies one simulation environment. Set `VUER_ENV_TOKEN` on the
-machine running `vuer-lab` to authenticate that connection.
+shared-memory target opens one simulation per environment, up to the server's
+`--max-clients`. A remote URL identifies one simulation environment. Set
+`VUER_ENV_TOKEN` on the machine running `vuer-lab` to authenticate a remote
+connection, or a shared-memory one when its server requires a token.
 
 ```json
 {
@@ -124,6 +132,15 @@ The trainer uses `ws://127.0.0.1:8767` on the same machine or a `wss://` URL
 when the service is configured with a certificate and key. The service owns
 physics and the task, and returns observations and rewards to the trainer.
 Set `VUER_ENV_TOKEN` in the trainer's environment before connecting.
+
+When the trainer runs in another container on the same machine, serve the task
+on a Unix socket in a directory that both containers mount. The trainer then
+uses `shm:///run/vuer/cartpole.sock` and may set `num_envs` up to
+`--max-clients`. `VUER_ENV_TOKEN` is optional in this mode.
+
+```sh
+vuer-lab --bundle ./cartpole serve --socket /run/vuer/cartpole.sock --max-clients 4
+```
 
 ### CI and evaluation
 
