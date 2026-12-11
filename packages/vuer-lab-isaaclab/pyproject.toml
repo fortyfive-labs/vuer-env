@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+# Isaac Lab is not a pip dependency: install it with Isaac Sim, then install
+# this package into the same Python environment.
+[project]
+name = "vuer-lab-isaaclab"
+version = "0.1.0"
+description = "Run Vuer Lab tasks on Isaac Lab physics"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+    "vuer-env>=0.1.4,<0.2",
+    "vuer-lab>=0.1.0,<0.2",
+    "numpy>=1.26,<3",
+]
+
+[project.urls]
+Documentation = "https://vuer-env.dreamlake.ai/"
+Repository = "https://github.com/fortyfive-labs/vuer-env/tree/main/packages/vuer-lab-isaaclab"
+
+[tool.setuptools.packages.find]
+where = ["src"]

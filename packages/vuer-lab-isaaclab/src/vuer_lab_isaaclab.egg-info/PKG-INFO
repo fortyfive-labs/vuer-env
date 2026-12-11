@@ -1,0 +1,14 @@
+Metadata-Version: 2.4
+Name: vuer-lab-isaaclab
+Version: 0.1.0
+Summary: Run Vuer Lab tasks on Isaac Lab physics
+License-Expression: MIT
+Project-URL: Documentation, https://vuer-env.dreamlake.ai/
+Project-URL: Repository, https://github.com/fortyfive-labs/vuer-env/tree/main/packages/vuer-lab-isaaclab
+Requires-Python: >=3.11
+Description-Content-Type: text/markdown
+License-File: LICENSE
+Requires-Dist: vuer-env<0.2,>=0.1.4
+Requires-Dist: vuer-lab<0.2,>=0.1.0
+Requires-Dist: numpy<3,>=1.26
+Dynamic: license-file
