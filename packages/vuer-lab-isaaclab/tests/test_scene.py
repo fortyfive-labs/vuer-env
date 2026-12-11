@@ -53,11 +53,8 @@ class FakeRuntime:
     def __init__(self):
         self.calls = []
 
-    def launch(self, *, headless, launcher):
-        self.calls.append(("launch", headless, launcher))
-
-    def simulation(self, *, physics_dt, device):
-        self.calls.append(("simulation", physics_dt, device))
+    def simulation(self, *, physics_dt, device, physics, launcher):
+        self.calls.append(("simulation", physics_dt, device, physics, launcher))
         return FakeSim(self.calls)
 
     def usd_scene_cfg(self, model):
@@ -111,12 +108,15 @@ class IsaacLabSceneTests(unittest.TestCase):
         return scene
 
     def test_builds_simulation_from_scene_settings(self):
-        scene = self.open(self.scene_cfg(device="cpu", launcher={"enable_cameras": True}))
+        scene = self.open(
+            self.scene_cfg(
+                device="cpu", physics="newton_mjwarp", launcher={"enable_cameras": True}
+            )
+        )
         self.assertEqual(
             self.runtime.calls,
             [
-                ("launch", True, {"enable_cameras": True}),
-                ("simulation", 0.005, "cpu"),
+                ("simulation", 0.005, "cpu", "newton_mjwarp", {"enable_cameras": True}),
                 ("usd", "robot.usd"),
                 "sim.reset",
             ],
@@ -205,8 +205,10 @@ class IsaacLabSceneTests(unittest.TestCase):
     def test_rejects_unknown_and_mistyped_options(self):
         with self.assertRaisesRegex(ValueError, "Unknown"):
             IsaacLabOptions.from_mapping({"devise": "cpu"})
-        with self.assertRaisesRegex(TypeError, "headless"):
-            IsaacLabOptions.from_mapping({"headless": "false"})
+        with self.assertRaisesRegex(TypeError, "render"):
+            IsaacLabOptions.from_mapping({"render": "false"})
+        with self.assertRaisesRegex(ValueError, "physics"):
+            IsaacLabOptions.from_mapping({"physics": "mujoco"})
         with self.assertRaisesRegex(ValueError, "module:function"):
             IsaacLabOptions.from_mapping({"scene": "my_scene"})
 

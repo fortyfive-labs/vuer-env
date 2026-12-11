@@ -1,84 +1,77 @@
-"""The only module that imports Isaac Lab.
+"""The only module that imports Isaac Lab (written for Isaac Lab 3.0).
 
-``IsaacLabRuntime`` launches the Isaac Sim app and builds Isaac Lab objects.
-``IsaacLabScene`` calls it through these few methods, so tests can pass a
-fake runtime on machines without Isaac Sim or a GPU.
+``IsaacLabRuntime`` starts the simulation runtime and builds Isaac Lab
+objects. ``IsaacLabScene`` calls it through these few methods, so tests can
+pass a fake runtime on machines without Isaac Sim or a GPU.
 """
 
-import random
+import atexit
+from contextlib import ExitStack
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
-
-import numpy as np
 
 USD_SUFFIXES = (".usd", ".usda", ".usdc", ".usdz")
 
 
 class IsaacLabRuntime:
-    """Build Isaac Lab objects. Isaac Sim allows one app per process."""
+    """Build Isaac Lab objects. A started runtime (such as Kit) lives until the process exits."""
 
-    _app = None
+    _runtimes: ExitStack | None = None
 
-    def launch(self, *, headless: bool, launcher: dict[str, Any]) -> None:
-        # AppLauncher must start Omniverse before any other isaaclab import.
-        if IsaacLabRuntime._app is not None:
-            return
-        from isaaclab.app import AppLauncher
-
-        IsaacLabRuntime._app = AppLauncher(headless=headless, **launcher).app
-
-    def simulation(self, *, physics_dt: float, device: str):
+    def simulation(
+        self, *, physics_dt: float, device: str, physics: str | None, launcher: dict[str, Any]
+    ):
+        from isaaclab.app import launch_simulation
         from isaaclab.sim import SimulationCfg, SimulationContext
 
-        return SimulationContext(SimulationCfg(dt=physics_dt, device=device))
+        cfg = SimulationCfg(dt=physics_dt, device=device)
+        args = {"visualizer": "none", **launcher, "device": device}
+        if physics is not None:
+            args["physics"] = physics
+        if IsaacLabRuntime._runtimes is None:
+            IsaacLabRuntime._runtimes = ExitStack()
+            atexit.register(IsaacLabRuntime._runtimes.close)
+        # Kit cannot restart in one process, so keep every launch open until exit.
+        IsaacLabRuntime._runtimes.enter_context(launch_simulation(cfg, args))
+        return SimulationContext(cfg)
 
     def usd_scene_cfg(self, model: Path):
-        """Spawn one USD file as a static asset in a one-environment scene."""
+        """Spawn one USD file as a static asset named ``model`` in a one-environment scene."""
         import isaaclab.sim as sim_utils
         from isaaclab.assets import AssetBaseCfg
         from isaaclab.scene import InteractiveSceneCfg
+        from isaaclab.utils import configclass
 
-        cfg = InteractiveSceneCfg(num_envs=1, env_spacing=0.0)
-        cfg.model = AssetBaseCfg(
-            prim_path="{ENV_REGEX_NS}/Model",
-            spawn=sim_utils.UsdFileCfg(usd_path=str(model)),
-        )
-        return cfg
+        @configclass
+        class UsdSceneCfg(InteractiveSceneCfg):
+            model: AssetBaseCfg = AssetBaseCfg(
+                prim_path="{ENV_REGEX_NS}/Model",
+                spawn=sim_utils.UsdFileCfg(usd_path=str(model)),
+            )
+
+        return UsdSceneCfg(num_envs=1, env_spacing=0.0)
 
     def interactive_scene(self, cfg):
-        from isaaclab.scene import InteractiveScene
+        from isaaclab.utils import instantiate
 
-        return InteractiveScene(cfg)
+        return instantiate(cfg)
 
     def seed(self, seed: int) -> None:
-        import torch
+        from isaaclab.utils.seed import configure_seed
 
-        random.seed(seed)
-        np.random.seed(seed)
-        torch.manual_seed(seed)
+        configure_seed(seed)
 
     def reset_scene(self, sim, scene) -> None:
-        """Write every articulation and rigid object back to its default state.
+        """Reset like Isaac Lab's ManagerBasedEnv with a ``reset_scene_to_default`` event."""
+        import torch
+        from isaaclab.envs.mdp.events import reset_scene_to_default
 
-        This follows Isaac Lab's ManagerBasedEnv reset: write the state, reset
-        the scene buffers, then push the data and update kinematics.
-        """
-        origins = scene.env_origins
-        for assets in (scene.articulations, scene.rigid_objects):
-            for asset in assets.values():
-                root = asset.data.default_root_state.clone()
-                root[:, :3] += origins
-                asset.write_root_pose_to_sim(root[:, :7])
-                asset.write_root_velocity_to_sim(root[:, 7:])
-        for articulation in scene.articulations.values():
-            articulation.write_joint_state_to_sim(
-                articulation.data.default_joint_pos.clone(),
-                articulation.data.default_joint_vel.clone(),
-            )
-        scene.reset()
+        env_ids = torch.arange(scene.num_envs, device=scene.device)
+        scene.reset(env_ids)
+        reset_scene_to_default(SimpleNamespace(scene=scene), env_ids)
         scene.write_data_to_sim()
         sim.forward()
 
     def close(self, sim) -> None:
-        sim.clear_all_callbacks()
-        sim.clear_instance()
+        type(sim).clear_instance()

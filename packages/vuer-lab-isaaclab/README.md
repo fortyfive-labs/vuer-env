@@ -16,16 +16,19 @@ env = ManagerBasedRLEnv(task_cfg, IsaacLabScene)
 
 ## Install
 
-Install Isaac Sim and Isaac Lab first, following the Isaac Lab installation
-guide. Vuer Lab needs Python 3.11, so use Isaac Sim 5 and a matching Isaac Lab
-release. Then install this package into the same Python environment.
+This package targets Isaac Lab 3.0 (Isaac Sim 6.2, Python 3.12). Install Isaac
+Lab from a checkout with its Isaac Sim extra, then add the Vuer packages to the
+same environment:
 
 ```sh
-uv pip install . ./packages/vuer-lab ./packages/vuer-lab-isaaclab
+cd IsaacLab && uv sync --extra isaacsim
+uv pip install -p .venv/bin/python -e path/to/vuer-env \
+  -e path/to/vuer-env/packages/vuer-lab -e path/to/vuer-env/packages/vuer-lab-isaaclab
 ```
 
-Importing `vuer_lab_isaaclab` does not import Isaac Lab. The Isaac Sim app
-starts when the first scene is built.
+Importing `vuer_lab_isaaclab` does not import Isaac Lab. The simulation runtime
+starts when the first scene is built, through Isaac Lab's `launch_simulation`.
+It starts Kit only when the scene needs it.
 
 ## Configure the scene
 
@@ -36,10 +39,10 @@ action. Isaac Lab settings go in `SceneCfg.backend_options`:
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `device` | `"cuda:0"` | Simulation device; `"cpu"` also works |
-| `headless` | `true` | Run without the Isaac Sim window |
+| `physics` | PhysX | `physx`, `isaacsim_physx`, `ovphysx`, `newton_mjwarp` or `newton_vbd` |
 | `render` | `false` | Render on every physics tick; needed for camera sensors |
 | `scene` | none | `module:function` that takes the `SceneCfg` and returns an `InteractiveSceneCfg` |
-| `launcher` | `{}` | Extra `AppLauncher` arguments, such as `{"enable_cameras": true}` |
+| `launcher` | `{"visualizer": "none"}` | Extra `launch_simulation` arguments, such as `{"visualizer": "kit"}` |
 
 Without `scene`, `SceneCfg.model` must be a USD file. It is spawned as one
 static asset named `model`. To use a robot, write a `scene` function that
@@ -49,7 +52,7 @@ returns an `InteractiveSceneCfg` with `num_envs=1` and the robot as an
 ## Write task terms
 
 Task terms read Isaac Lab entities through `env.scene`, which returns them by
-name. Their data are batched torch tensors on `device`. `env.scene.numpy(x)`
+name. Their data are batched arrays on `device`. `env.scene.numpy(x)`
 returns environment 0 as a NumPy array, and `env.scene.tensor(action)` turns an
 action array into a batch of one on `device`.
 
@@ -58,8 +61,19 @@ def joint_pos(env):
     return env.scene.numpy(env.scene["robot"].data.joint_pos).astype("float32")
 
 
-def apply_joint_targets(env, action):
-    env.scene["robot"].set_joint_position_target(env.scene.tensor(action))
+def apply_efforts(env, action):
+    env.scene["robot"].actuators.target_command.set_effort_index(
+        value=env.scene.tensor(action, dtype=torch.float32)
+    )
+```
+
+`examples/cartpole.py` is a complete task, Isaac Lab's cart-pole written as
+Vuer Lab terms, and the smoke test for this package on a GPU:
+
+```sh
+python examples/cartpole.py check                          # PhysX
+python examples/cartpole.py check --physics newton_mjwarp  # Newton
+python examples/cartpole.py train --steps 50000            # PPO, then evaluate
 ```
 
 On `reset`, every articulation and rigid object returns to its default state.
@@ -85,9 +99,10 @@ def register_tasks():
 
 ## Limits
 
-- One scene per process: Isaac Sim runs one app and one simulation per
-  process. For several clients of `shm_server`, run one server per client.
+- One open scene per process: Isaac Lab has one simulation context per
+  process. A new scene can open after the last one closes. For several clients
+  of `shm_server`, run one server per client.
 - One environment per scene: Vuer Lab's task env steps a single environment,
   so Isaac Lab's GPU batching is not used yet.
 - The unit tests use a fake Isaac Lab runtime. All calls to Isaac Lab are in
-  `runtime.py`, which still needs a check against a real Isaac Lab install.
+  `runtime.py`; `examples/cartpole.py` checks them against a real install.

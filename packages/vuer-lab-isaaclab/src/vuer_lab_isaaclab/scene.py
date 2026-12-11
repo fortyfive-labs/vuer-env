@@ -5,8 +5,8 @@ Pass the class as the scene factory of a Vuer Lab task::
     env = ManagerBasedRLEnv(task_cfg, IsaacLabScene)
 
 The task terms read engine state through ``env.scene``, for example
-``env.scene["robot"].data.joint_pos``. Isaac Lab keeps that state in torch
-tensors on ``device``; use ``env.scene.numpy(...)`` to return a term value as
+``env.scene["robot"].data.joint_pos``. Isaac Lab keeps that state in arrays on
+``device``; use ``env.scene.numpy(...)`` to return a term value as
 an array for environment 0.
 """
 
@@ -22,6 +22,9 @@ from .runtime import USD_SUFFIXES, IsaacLabRuntime
 
 __all__ = ["IsaacLabOptions", "IsaacLabScene"]
 
+# Isaac Lab 3.0 physics backends, as its launcher's ``physics`` argument names them.
+PHYSICS = ("physx", "isaacsim_physx", "ovphysx", "newton_mjwarp", "newton_vbd")
+
 
 @dataclass(frozen=True)
 class IsaacLabOptions:
@@ -34,7 +37,7 @@ class IsaacLabOptions:
     """
 
     device: str = "cuda:0"
-    headless: bool = True
+    physics: str | None = None
     render: bool = False
     scene: str | None = None
     launcher: Mapping[str, Any] = field(default_factory=dict)
@@ -47,9 +50,10 @@ class IsaacLabOptions:
         result = cls(**options)
         if not isinstance(result.device, str):
             raise TypeError("device must be a string such as 'cuda:0'")
-        for name in ("headless", "render"):
-            if type(getattr(result, name)) is not bool:
-                raise TypeError(f"{name} must be true or false")
+        if type(result.render) is not bool:
+            raise TypeError("render must be true or false")
+        if result.physics is not None and result.physics not in PHYSICS:
+            raise ValueError(f"physics must be one of {PHYSICS}")
         if result.scene is not None and (
             not isinstance(result.scene, str) or ":" not in result.scene
         ):
@@ -89,9 +93,11 @@ class IsaacLabScene:
         self.ticks = 0
         self._runtime = runtime or IsaacLabRuntime()
         self._closed = False
-        self._runtime.launch(headless=options.headless, launcher=dict(options.launcher))
         self.sim = self._runtime.simulation(
-            physics_dt=cfg.physics_dt, device=options.device
+            physics_dt=cfg.physics_dt,
+            device=options.device,
+            physics=options.physics,
+            launcher=dict(options.launcher),
         )
         IsaacLabScene._open = self
         try:
@@ -120,7 +126,9 @@ class IsaacLabScene:
         return self.scene[name]
 
     def numpy(self, value) -> np.ndarray:
-        """Return environment 0 of a batched tensor as a NumPy array."""
+        """Return environment 0 of a batched tensor or Isaac Lab data array as a NumPy array."""
+        if hasattr(value, "torch"):
+            value = value.torch
         if hasattr(value, "detach"):
             value = value.detach().cpu().numpy()
         return np.asarray(value)[0]
