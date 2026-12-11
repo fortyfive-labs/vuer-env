@@ -28,7 +28,7 @@ from vuer_lab.envs import (
     TerminationTermCfg,
 )
 from vuer_lab.scene import SceneCfg
-from vuer_lab_isaaclab import IsaacLabScene
+from vuer_lab_isaaclab import IsaacLabScene, make_task_env
 
 from vuer_env import registry
 from vuer_env.spaces import Box
@@ -124,6 +124,9 @@ def task_cfg(device="cuda:0", physics=None) -> ManagerBasedRLEnvCfg:
             "pole_pos": RewardTermCfg(lambda env: joint_pos(env)[POLE] ** 2, weight=-1.0),
             "cart_vel": RewardTermCfg(lambda env: abs(joint_vel(env)[CART]), weight=-0.01),
             "pole_vel": RewardTermCfg(lambda env: abs(joint_vel(env)[POLE]), weight=-0.005),
+            "terminating": RewardTermCfg(
+                lambda env: float(abs(joint_pos(env)[CART]) > 3.0), weight=-2.0
+            ),
         },
         terminations={
             "cart_out_of_bounds": TerminationTermCfg(
@@ -135,9 +138,8 @@ def task_cfg(device="cuda:0", physics=None) -> ManagerBasedRLEnvCfg:
 
 
 def register(device="cuda:0", physics=None) -> str:
-    registry.register(
-        ENV_ID, lambda **_: ManagerBasedRLEnv(task_cfg(device, physics), IsaacLabScene)
-    )
+    # make_task_env keeps every Isaac Lab call on one thread, whichever thread calls.
+    registry.register(ENV_ID, lambda **_: make_task_env(task_cfg(device, physics)))
     return ENV_ID
 
 
@@ -198,7 +200,7 @@ def check(device, physics, steps):
     return report
 
 
-def train_and_evaluate(device, physics, steps):
+def train_and_evaluate(device, physics, steps, seed=7):
     from vuer_lab.config import configured
     from vuer_lab.training import evaluate, train
 
@@ -207,7 +209,7 @@ def train_and_evaluate(device, physics, steps):
     cfg = configured(
         {
             "target": ENV_ID,
-            "seed": 7,
+            "seed": seed,
             "total_steps": steps,
             "rollout_steps": 64,
             "hidden_dims": (32, 32),
@@ -232,11 +234,14 @@ def main():
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--physics", default=None)
     parser.add_argument("--steps", type=int, default=None)
+    parser.add_argument("--seed", type=int, default=7)
     args = parser.parse_args()
     if args.mode == "check":
         report = check(args.device, args.physics, args.steps or 300)
     else:
-        report = train_and_evaluate(args.device, args.physics, args.steps or 4096)
+        report = train_and_evaluate(
+            args.device, args.physics, args.steps or 4096, seed=args.seed
+        )
     print("RESULT " + json.dumps(report), flush=True)
 
 

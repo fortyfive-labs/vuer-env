@@ -53,7 +53,7 @@ class FakeRuntime:
     def __init__(self):
         self.calls = []
 
-    def simulation(self, *, physics_dt, device, physics, launcher):
+    def simulation(self, *, physics_dt, device, physics, launcher, scene_cfg):
         self.calls.append(("simulation", physics_dt, device, physics, launcher))
         return FakeSim(self.calls)
 
@@ -116,8 +116,8 @@ class IsaacLabSceneTests(unittest.TestCase):
         self.assertEqual(
             self.runtime.calls,
             [
-                ("simulation", 0.005, "cpu", "newton_mjwarp", {"enable_cameras": True}),
                 ("usd", "robot.usd"),
+                ("simulation", 0.005, "cpu", "newton_mjwarp", {"enable_cameras": True}),
                 "sim.reset",
             ],
         )
@@ -185,10 +185,11 @@ class IsaacLabSceneTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "USD model"):
             IsaacLabScene(self.scene_cfg("robot.urdf"), runtime=self.runtime)
 
-    def test_rejects_batched_scene_and_releases_the_process_slot(self):
+    def test_rejects_batched_scene_before_starting_simulation(self):
         with self.assertRaisesRegex(ValueError, "num_envs=1"):
             IsaacLabScene(self.scene_cfg(scene=f"{__name__}:two_envs"), runtime=self.runtime)
-        self.assertEqual(self.runtime.calls[-1], "close")
+        # Rejected before the simulation starts, so nothing needs closing.
+        self.assertEqual(self.runtime.calls, [])
         self.open(self.scene_cfg())
 
     def test_one_open_scene_per_process(self):

@@ -11,6 +11,7 @@ an array for environment 0.
 """
 
 import importlib
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -88,28 +89,38 @@ class IsaacLabScene:
             raise ValueError(
                 f"Isaac Lab needs a USD model or a 'scene' backend option: {cfg.model}"
             )
+        if options.render and threading.current_thread() is not threading.main_thread():
+            # Isaac Sim's renderer hangs off the main thread, for example in a server session.
+            raise RuntimeError(
+                "A rendering Isaac Lab scene must be built on the main thread; "
+                "it cannot run in a vuer-env server session"
+            )
         self.cfg = cfg
         self.options = options
         self.ticks = 0
+        self._thread = threading.current_thread()
         self._runtime = runtime or IsaacLabRuntime()
         self._closed = False
+        # Build the scene config first: it is checked before Isaac Sim starts, and
+        # launch_simulation reads it to start what the scene needs, such as cameras.
+        scene_cfg = (
+            _load(options.scene)(cfg)
+            if options.scene is not None
+            else self._runtime.usd_scene_cfg(cfg.model)
+        )
+        if getattr(scene_cfg, "num_envs", 1) != 1:
+            raise ValueError(
+                "A Vuer Lab task runs one environment; set num_envs=1 in the scene"
+            )
         self.sim = self._runtime.simulation(
             physics_dt=cfg.physics_dt,
             device=options.device,
             physics=options.physics,
             launcher=dict(options.launcher),
+            scene_cfg=scene_cfg,
         )
         IsaacLabScene._open = self
         try:
-            scene_cfg = (
-                _load(options.scene)(cfg)
-                if options.scene is not None
-                else self._runtime.usd_scene_cfg(cfg.model)
-            )
-            if getattr(scene_cfg, "num_envs", 1) != 1:
-                raise ValueError(
-                    "A Vuer Lab task runs one environment; set num_envs=1 in the scene"
-                )
             self.scene = self._runtime.interactive_scene(scene_cfg)
             # Isaac Lab creates physics handles on the first reset of the simulation.
             self.sim.reset()
@@ -139,7 +150,15 @@ class IsaacLabScene:
 
         return torch.as_tensor(np.asarray(value), dtype=dtype, device=self.device)[None]
 
+    def _check_thread(self):
+        if threading.current_thread() is not self._thread:
+            raise RuntimeError(
+                f"This Isaac Lab scene belongs to thread {self._thread.name!r}; "
+                "use it through vuer_lab_isaaclab.make_task_env or on_isaac_thread"
+            )
+
     def reset(self, *, seed: int | None, options: dict | None) -> None:
+        self._check_thread()
         if self._closed:
             raise RuntimeError("Scene is closed")
         if seed is not None:
@@ -148,6 +167,7 @@ class IsaacLabScene:
         self.ticks = 0
 
     def step(self) -> None:
+        self._check_thread()
         if self._closed:
             raise RuntimeError("Scene is closed")
         self.scene.write_data_to_sim()
@@ -158,6 +178,7 @@ class IsaacLabScene:
     def close(self) -> None:
         if self._closed:
             return
+        self._check_thread()
         self._closed = True
         try:
             self._runtime.close(self.sim)
