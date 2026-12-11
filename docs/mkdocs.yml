@@ -20,6 +20,7 @@ nav:
   - Vuer Env: index.md
   - Environment contract: environment.md
   - Run locally or remotely: simulation.md
+  - Run one policy episode: rollout.md
   - Register a provider: providers.md
 markdown_extensions:
   - pymdownx.highlight

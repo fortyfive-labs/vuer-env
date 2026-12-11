@@ -150,3 +150,44 @@ Evaluate saved checkpoints in a separate
 step using the fixed held-out reset seeds. Publish the checkpoint, per-seed
 evaluation results, and timing alongside the Dash runs. Measure throughput on
 the same runner and workload when using it to check for regressions. [DreamLake CI/CT](https://docs.dreamlake.ai/lakeshore/cict)
+
+## Run one episode from Python
+
+Use [examples/rollout.py](examples/rollout.py) with a Vuer Lab checkpoint and a
+matching simulator. The native API uses PyTorch tensors and Vuer Env. It does
+not require Gymnasium, mjlab, Isaac Lab, or RSL-RL.
+
+```sh
+python packages/vuer-lab/examples/rollout.py <registered-simulator-id> <policy.pt>
+```
+
+Register a materialized bundle in the same Python process that runs the
+rollout. After installing the bundle's provider wheel, run from the repository
+root and replace `path/to/policy.pt` with a checkpoint trained on that task.
+
+```python
+from pathlib import Path
+from runpy import run_path
+
+from vuer_lab.bundles import register_bundle
+
+task_id, _ = register_bundle(Path("./cartpole"), "balance")
+rollout = run_path("packages/vuer-lab/examples/rollout.py")["rollout"]
+print(rollout(task_id, Path("path/to/policy.pt"), seed=7, device="cpu"))
+```
+
+- `load_env_cfg(task_id, num_envs=1, auto_reset=False)` configures a single
+  simulator with manual reset.
+- `ManagerBasedRlEnv` opens the registered provider. It exposes a leading batch
+  dimension of one, flattened `actor` and `critic` observations, and separate
+  boolean termination and truncation tensors.
+- `VecEnv` adapts the simulator for `PolicyRunner`. Load the checkpoint before
+  requesting the inference callable. The runner validates the checkpoint's
+  observation and action spaces against the provider's spaces.
+- Stop at the first termination or truncation. Track the caller's step budget
+  independently. The `play` command reports over a step budget and can reset
+  across multiple episodes.
+
+The backend simulation and the checkpoint's tensor device are independent.
+The example uses CUDA for policy inference when available and accepts
+`device="cpu"` for CPU runs.

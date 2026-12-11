@@ -275,28 +275,33 @@ def train(cfg: Training, *, algorithm_factory=PPO) -> Path:
     return checkpoint
 
 
+def load_policy(env, checkpoint, target, *, strict=True, map_location="cpu"):
+    state = torch.load(checkpoint, map_location=map_location, weights_only=True)
+    if state.get("format") != 2:
+        raise ValueError("Unsupported Vuer Lab checkpoint format")
+    if (
+        space_signature(env.action_space) != state["action_space"]
+        or space_signature(env.observation_space) != state["observation_space"]
+    ):
+        raise ValueError("Checkpoint spaces must match the evaluation environment")
+    cfg = configured(
+        {
+            "target": target,
+            "hidden_dims": state["hidden_dims"],
+            "normalize_observations": state["normalize_observations"],
+        }
+    )
+    policy = ActorCritic(env.observation_space, env.action_space, cfg)
+    policy.load_state_dict(state["policy"], strict=strict)
+    return policy
+
+
 @torch.inference_mode()
 def evaluate(target: str, checkpoint: Path, *, seed: int, steps: int) -> dict:
     if steps < 1:
         raise ValueError("steps must be positive")
-    state = torch.load(checkpoint, map_location="cpu", weights_only=True)
-    if state.get("format") != 2:
-        raise ValueError("Unsupported Vuer Lab checkpoint format")
     with open_env(target) as env:
-        if (
-            space_signature(env.action_space) != state["action_space"]
-            or space_signature(env.observation_space) != state["observation_space"]
-        ):
-            raise ValueError("Checkpoint spaces must match the evaluation environment")
-        cfg = configured(
-            {
-                "target": target,
-                "hidden_dims": state["hidden_dims"],
-                "normalize_observations": state["normalize_observations"],
-            }
-        )
-        policy = ActorCritic(env.observation_space, env.action_space, cfg)
-        policy.load_state_dict(state["policy"])
+        policy = load_policy(env, checkpoint, target)
         observation, _ = env.reset(seed=seed)
         total_reward, episodes = 0.0, 0
         for _ in range(steps):

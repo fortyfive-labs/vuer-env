@@ -170,3 +170,59 @@ class ManagerBasedRLEnv(Env):
         if not self._closed:
             self._closed = True
             self.scene.close()
+
+
+class ManagerBasedRlEnv:
+    """Expose one registered simulator through the batched native rollout API."""
+
+    def __init__(self, cfg, *, device="cpu"):
+        import torch
+
+        from .training import open_env
+
+        if cfg.scene.num_envs != 1 or cfg.auto_reset:
+            raise ValueError("Native rollout requires num_envs=1 and auto_reset=False")
+        self.cfg = cfg
+        self.device = torch.device(device)
+        self._env = open_env(cfg.task_id)
+
+    @property
+    def observation_space(self):
+        return self._env.observation_space
+
+    @property
+    def action_space(self):
+        return self._env.action_space
+
+    def _tensor(self, value):
+        import torch
+
+        return torch.as_tensor(value, device=self.device).unsqueeze(0)
+
+    def _obs_batch(self, observation):
+        from .policy import observation_groups
+
+        actor, critic = observation_groups(self.observation_space, observation)
+        return {"actor": self._tensor(actor), "critic": self._tensor(critic)}
+
+    def reset(self, *, seed=None, options=None):
+        observation, info = self._env.reset(seed=seed, options=options)
+        return self._obs_batch(observation), info
+
+    def step(self, actions):
+        from .policy import action_to_env
+
+        if actions.ndim == 0 or actions.shape[0] != 1:
+            raise ValueError("Expected one action with a leading batch dimension")
+        action = action_to_env(self.action_space, actions[0].detach().cpu().numpy())
+        observation, reward, terminated, truncated, info = self._env.step(action)
+        return (
+            self._obs_batch(observation),
+            self._tensor(float(reward)),
+            self._tensor(bool(terminated)),
+            self._tensor(bool(truncated)),
+            info,
+        )
+
+    def close(self):
+        self._env.close()
