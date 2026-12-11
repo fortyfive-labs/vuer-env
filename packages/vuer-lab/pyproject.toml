@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.urls]
-Documentation = "https://fortyfive-labs.github.io/vuer-env/main/"
+Documentation = "https://vuer-env.dreamlake.ai/"
 Repository = "https://github.com/fortyfive-labs/vuer-env/tree/main/packages/vuer-lab"
 
 [project.optional-dependencies]
