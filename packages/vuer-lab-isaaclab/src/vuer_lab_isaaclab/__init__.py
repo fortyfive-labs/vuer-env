@@ -2,14 +2,18 @@
 
 from .scene import IsaacLabOptions, IsaacLabScene
 from .thread import IsaacLabEnv, isaac_thread, on_isaac_thread
+from .vec_env import IsaacLabVecEnv, make_task_vec_env, register_task
 
 __all__ = [
     "IsaacLabEnv",
     "IsaacLabOptions",
     "IsaacLabScene",
+    "IsaacLabVecEnv",
     "isaac_thread",
     "make_task_env",
+    "make_task_vec_env",
     "on_isaac_thread",
+    "register_task",
 ]
 
 

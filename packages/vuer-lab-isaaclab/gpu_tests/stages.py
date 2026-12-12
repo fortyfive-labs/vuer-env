@@ -26,7 +26,12 @@ from vuer_lab.envs import (  # noqa: E402
     ObservationTermCfg,
 )
 from vuer_lab.scene import SceneCfg  # noqa: E402
-from vuer_lab_isaaclab import IsaacLabScene, make_task_env, on_isaac_thread  # noqa: E402
+from vuer_lab_isaaclab import (  # noqa: E402
+    IsaacLabScene,
+    make_task_env,
+    make_task_vec_env,
+    on_isaac_thread,
+)
 
 from vuer_env import make, registry  # noqa: E402
 from vuer_env.spaces import Box  # noqa: E402
@@ -479,11 +484,11 @@ def worker_thread():
 # ---------------------------------------------------------------- training and serving
 
 
-def curve(physics, steps, seed, points):
+def curve(physics, steps, seed, points, num_envs):
     """Train once, then evaluate saved checkpoints to see how learning progresses."""
     from vuer_lab.training import evaluate
 
-    report = cartpole.train_and_evaluate(DEVICE, physics, steps, seed=seed)
+    report = cartpole.train_and_evaluate(DEVICE, physics, steps, seed=seed, num_envs=num_envs)
     folder = Path(report["checkpoint"]).parent / "checkpoints"
     saved = sorted(folder.glob("step-*.pt"), key=lambda p: int(p.stem.split("-")[1]))
     picks = [saved[round(i * (len(saved) - 1) / (points - 1))] for i in range(points)]
@@ -495,10 +500,131 @@ def curve(physics, steps, seed, points):
     return report
 
 
-def train(physics, steps, seed, min_reward):
-    report = cartpole.train_and_evaluate(DEVICE, physics, steps, seed=seed)
+def train(physics, steps, seed, min_reward, num_envs):
+    report = cartpole.train_and_evaluate(DEVICE, physics, steps, seed=seed, num_envs=num_envs)
+    report["num_envs"] = num_envs
     report["min_reward"] = min_reward
     assert report["eval"]["reward"] > min_reward, report
+    return report
+
+
+# ------------------------------------------------------- many copies in one scene
+
+
+def _state(obs):
+    """Joint positions and velocities of every copy, (N, 4)."""
+    policy = obs["policy"]
+    return np.concatenate([policy["joint_pos"], policy["joint_vel"]], axis=-1)
+
+
+def vec_parity(steps=600):
+    """One copy in IsaacLabVecEnv gives exactly the single environment's results."""
+    sequence = actions(steps, amplitude=0.9)
+    single = []
+    with open_task(cartpole.task_cfg(DEVICE)) as env:
+        env.reset(seed=3)
+        for action in sequence:
+            obs, reward, terminated, truncated, _ = env.step(action)
+            row = [_state(obs), reward, terminated, truncated, None]
+            if terminated or truncated:
+                obs, _ = env.reset()
+                row[4] = _state(obs)
+            single.append(row)
+    episodes = sum(row[4] is not None for row in single)
+    assert episodes >= 2, f"the sequence must cross episode ends: {episodes}"
+    vec = make_task_vec_env(cartpole.task_cfg(DEVICE), 1)
+    state_diff = reward_diff = 0.0
+    try:
+        vec.reset(seed=3)
+        for action, (state, reward, terminated, truncated, after) in zip(sequence, single):
+            obs, rewards, term, trunc, info = vec.step(action[None])
+            state_diff = max(state_diff, float(np.abs(_state(info["final_obs"])[0] - state).max()))
+            reward_diff = max(reward_diff, abs(float(rewards[0]) - reward))
+            assert (bool(term[0]), bool(trunc[0])) == (terminated, truncated), (term, trunc)
+            if after is not None:
+                state_diff = max(state_diff, float(np.abs(_state(obs)[0] - after).max()))
+    finally:
+        vec.close()
+    report = {"steps": steps, "episodes": episodes, "max_state_diff": state_diff,
+              "max_reward_diff": reward_diff}
+    assert state_diff == 0.0 and reward_diff < 1e-6, report
+    return report
+
+
+def vec_batch(num_envs=8):
+    """Copies start apart, act on their own actions only, and reset on their own."""
+    import torch
+
+    vec = make_task_vec_env(cartpole.task_cfg(DEVICE), num_envs)
+    try:
+        obs, _ = vec.reset(seed=0)
+        start = _state(obs)
+        distinct = len({tuple(np.round(row[:2], 5)) for row in start})
+        push = np.zeros((num_envs, 1), np.float32)
+        push[0], push[1] = 1.0, -1.0
+        for _ in range(12):
+            obs, _, terminated, truncated, _ = vec.step(push)
+            assert not (terminated | truncated).any(), "a copy ended while pushing"
+        moved = _state(obs)[:, 0] - start[:, 0]
+        others = moved[2:]
+
+        # The cached rows equal the simulation's own arrays for every copy.
+        robot = vec.scene["robot"]
+
+        def direct():
+            pos = robot.data.joint_pos.torch - robot.data.default_joint_pos.torch
+            return torch.cat([pos, robot.data.joint_vel.torch], dim=-1).cpu().numpy()
+
+        ids = cartpole.CART, cartpole.POLE
+        joint_ids = list(vec.rows[0]._joint_ids)
+        truth = on_isaac_thread(direct)
+        cols = [joint_ids[i] for i in ids] + [len(robot.data.joint_names) + joint_ids[i] for i in ids]
+        cache_diff = float(np.abs(truth[:, cols] - _state(obs)).max())
+
+        # Run on without pushing: every copy ends at least once, on its own step.
+        ends = np.zeros(num_envs, dtype=int)
+        final_checked = 0
+        for _ in range(320):
+            obs, _, terminated, truncated, info = vec.step(np.zeros((num_envs, 1), np.float32))
+            done = terminated | truncated
+            ends += done
+            assert (info["_final_obs"] == done).all()
+            assert (info["episode_steps"][done] == 0).all()
+            assert (info["episode_steps"][~done] > 0).all()
+            final_checked += int(done.sum())
+        report = {
+            "num_envs": num_envs,
+            "distinct_starts": distinct,
+            "cart_moved": [round(float(x), 3) for x in moved],
+            "cache_vs_sim_max_diff": cache_diff,
+            "episode_ends_per_copy": ends.tolist(),
+            "ticks": vec.scene.ticks,
+        }
+        assert distinct == num_envs, report
+        assert moved[0] > others.max() + 0.2 and moved[1] < others.min() - 0.2, report
+        assert cache_diff < 1e-6, report
+        assert (ends >= 1).all(), report
+        return report
+    finally:
+        vec.close()
+
+
+def vec_speed(sizes=(1, 64, 1024, 4096), steps=100):
+    """Environment steps per second for several numbers of copies."""
+    report = {}
+    rng = np.random.default_rng(0)
+    for n in sizes:
+        vec = make_task_vec_env(cartpole.task_cfg(DEVICE), n)
+        try:
+            vec.reset(seed=0)
+            vec.step(np.zeros((n, 1), np.float32))  # warm up
+            start = time.perf_counter()
+            for _ in range(steps):
+                vec.step(rng.uniform(-1, 1, (n, 1)).astype(np.float32))
+            seconds = time.perf_counter() - start
+        finally:
+            vec.close()
+        report[str(n)] = {"env_steps_per_s": round(n * steps / seconds), "step_ms": round(1000 * seconds / steps, 2)}
     return report
 
 
@@ -590,7 +716,10 @@ def main():
     sub = parser.add_subparsers(dest="stage", required=True)
     for name in ("determinism", "rigid_reset", "camera", "errors", "worker_thread"):
         sub.add_parser(name)
+    for name in ("vec_parity", "vec_batch", "vec_speed"):
+        sub.add_parser(name)
     p = sub.add_parser("curve")
+    p.add_argument("--num-envs", type=int, default=1)
     p.add_argument("--physics", default=None)
     p.add_argument("--steps", type=int, default=200000)
     p.add_argument("--seed", type=int, default=1)
@@ -607,6 +736,7 @@ def main():
     p = sub.add_parser("soak")
     p.add_argument("--steps", type=int, default=30000)
     p = sub.add_parser("train")
+    p.add_argument("--num-envs", type=int, default=1)
     p.add_argument("--physics", default=None)
     p.add_argument("--steps", type=int, default=50000)
     p.add_argument("--seed", type=int, default=1)

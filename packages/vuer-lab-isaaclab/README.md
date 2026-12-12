@@ -59,9 +59,11 @@ returns an `InteractiveSceneCfg` with `num_envs=1` and the robot as an
 ## Write task terms
 
 Task terms read Isaac Lab entities through `env.scene`, which returns them by
-name. Their data are batched arrays on `device`. `env.scene.numpy(x)`
-returns environment 0 as a NumPy array, and `env.scene.tensor(action)` turns an
-action array into a batch of one on `device`.
+name. Their data are batched arrays on `device`, one row per copy of the
+environment. `env.scene.numpy(x)` returns the row of the term's own copy as a
+NumPy array, and `env.scene.tensor(action)` turns an action array into a batch
+of one on `device`. A term that writes to the simulation passes
+`env_ids=env.scene.env_ids`, so it changes only its own copy:
 
 ```python
 def joint_pos(env):
@@ -70,9 +72,11 @@ def joint_pos(env):
 
 def apply_efforts(env, action):
     env.scene["robot"].actuators.target_command.set_effort_index(
-        value=env.scene.tensor(action, dtype=torch.float32)
+        value=env.scene.tensor(action, dtype=torch.float32), env_ids=env.scene.env_ids
     )
 ```
+
+The same terms then run on one environment or on many copies.
 
 `examples/cartpole.py` is a complete task, Isaac Lab's cart-pole written as
 Vuer Lab terms, and the smoke test for this package on a GPU:
@@ -80,44 +84,58 @@ Vuer Lab terms, and the smoke test for this package on a GPU:
 ```sh
 python examples/cartpole.py check                          # PhysX
 python examples/cartpole.py check --physics newton_mjwarp  # Newton
-python examples/cartpole.py train --steps 50000            # PPO, then evaluate
+python examples/cartpole.py train --num-envs 64 --steps 200000  # PPO, then evaluate
 ```
 
 On `reset`, every articulation and rigid object returns to its default state.
 The task's `reset_events` run after that.
 
+## Train many copies in one scene
+
+`make_task_vec_env(task_cfg, num_envs)` builds a Vuer Env `VecEnv`: `num_envs`
+copies of the task in one Isaac Lab scene. One `step` call takes an action for
+every copy, steps the GPU simulation once for all of them, and resets the
+copies that finished. Each copy computes its terms exactly as `make_task_env`
+does; with one copy, the results are equal.
+
+`vuer-lab` trains through it when the target is registered as a `VecEnv`, and
+`register_task` registers both kinds under one id. The copies share one random
+stream: `reset(seed=s)` seeds it once, rather than copy `i` with `s + i`.
+
 ## Register a task with an Isaac Lab backend
 
 A bundle task names one registration file per backend. The Isaac Lab file
-builds the same task with `make_task_env`:
+registers the task with `register_task`:
 
 ```python
-from vuer_env import register
-from vuer_lab_isaaclab import make_task_env
+from vuer_lab_isaaclab import register_task
 
 from task import task_cfg  # the bundle's task definition
 
 
 def register_tasks():
-    register("example/reach-isaaclab-v0", lambda **_: make_task_env(task_cfg()))
-    return "example/reach-isaaclab-v0"
+    # vuer_env.make(id) builds one environment; vuer_env.make_vec(id, N), N copies.
+    return register_task("example/reach-isaaclab-v0", task_cfg)
 ```
 
-Then `vuer-lab --bundle <folder> train|play|serve` uses Isaac Lab physics.
+Then `vuer-lab --bundle <folder> train|play|serve` uses Isaac Lab physics, and
+`"num_envs": 64` in `run.json` trains 64 copies in one scene.
 
 ## Limits
 
 - One open scene per process: Isaac Lab has one simulation context per
   process. A new scene can open after the last one closes. For several clients
-  of `shm_server`, run one server per client.
-- One environment per scene, and one scene per process: Vuer Lab training
-  with Isaac Lab must use `num_envs=1`, and Isaac Lab's GPU batching is not
-  used yet.
+  of `shm_server`, run one server per client. To train many environments, use
+  one scene with many copies, as above.
 - Isaac Sim stays on one thread, and all calls into it run there in turn.
-- One environment learns slowly. On the cart-pole, Vuer Lab's PPO improves
-  from about -93 (no push) to about -20 per 600 steps, but does not learn to
-  balance (about +10) in 200,000 steps. Isaac Lab's own RSL-RL PPO also fails
-  with one environment and learns in 150 iterations with 4,096.
+- Task terms run in Python once per copy, so a step takes longer as copies are
+  added, even though the GPU steps them together. On an RTX 5090, the
+  cart-pole runs about 560 environment steps per second with one copy and
+  levels off near 4,800 from 64 copies up (64: 15 ms a step; 4,096: 850 ms).
+  Training 200,000 steps with 64 copies takes about 80 seconds.
+- One environment learns slowly. On the cart-pole, PPO with one environment
+  does not learn to balance in 200,000 steps, with Vuer Lab's PPO or with
+  Isaac Lab's RSL-RL; with 64 copies, both do.
 - A rendering scene, such as one with a camera, must be built on the main
   thread, so it cannot run in a `vuer-lab serve` session.
 
@@ -135,8 +153,9 @@ sbatch -p <gpu partition> --export=ALL,PY=...,WORK=... gpu_tests/suite.sbatch  #
 The stages check the cart-pole task on PhysX, Newton and CPU; that the same seed
 and actions repeat exactly; that it matches Isaac Lab's own `Isaac-Cartpole-v0`
 step for step; resets of rigid objects; a plain USD model; a camera; error
-handling; a 30,000-step soak; PPO training; the `vuer-lab --bundle` CLI; and
-serving over shared memory and WebSocket.
+handling; a 30,000-step soak; many copies in one scene (equal to one
+environment, independent, and their speed); PPO training with 1 and 64 copies;
+the `vuer-lab --bundle` CLI; and serving over shared memory and WebSocket.
 
 If editable installs resolve a symlinked path, such as `/work` to
 `/export/work`, compute nodes that mount only `/work` cannot import Isaac Lab.

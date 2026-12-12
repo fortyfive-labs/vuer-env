@@ -28,7 +28,7 @@ from vuer_lab.envs import (
     TerminationTermCfg,
 )
 from vuer_lab.scene import SceneCfg
-from vuer_lab_isaaclab import IsaacLabScene, make_task_env
+from vuer_lab_isaaclab import IsaacLabScene, register_task
 
 from vuer_env import registry
 from vuer_env.spaces import Box
@@ -84,6 +84,7 @@ def push_cart(env, effort):
     env.scene["robot"].actuators.target_command.set_effort_index(
         value=env.scene.tensor([effort], dtype=torch.float32),
         joint_ids=[env._joint_ids[CART]],
+        env_ids=env.scene.env_ids,
     )
 
 
@@ -95,8 +96,8 @@ def randomize_joints(env, cart=(-1.0, 1.0), pole=(-0.25 * math.pi, 0.25 * math.p
     pos[env._joint_ids[CART]] += np.random.uniform(*cart)
     pos[env._joint_ids[POLE]] += np.random.uniform(*pole)
     zeros = np.zeros_like(pos)
-    robot.write_joint_position_to_sim_index(position=env.scene.tensor(pos))
-    robot.write_joint_velocity_to_sim_index(velocity=env.scene.tensor(zeros))
+    robot.write_joint_position_to_sim_index(position=env.scene.tensor(pos), env_ids=env.scene.env_ids)
+    robot.write_joint_velocity_to_sim_index(velocity=env.scene.tensor(zeros), env_ids=env.scene.env_ids)
 
 
 def task_cfg(device="cuda:0", physics=None) -> ManagerBasedRLEnvCfg:
@@ -138,9 +139,9 @@ def task_cfg(device="cuda:0", physics=None) -> ManagerBasedRLEnvCfg:
 
 
 def register(device="cuda:0", physics=None) -> str:
-    # make_task_env keeps every Isaac Lab call on one thread, whichever thread calls.
-    registry.register(ENV_ID, lambda **_: make_task_env(task_cfg(device, physics)))
-    return ENV_ID
+    # One environment for vuer_env.make, and N copies in one scene for make_vec,
+    # which vuer-lab trains with. Every Isaac Lab call stays on one thread.
+    return register_task(ENV_ID, lambda: task_cfg(device, physics))
 
 
 def check(device, physics, steps):
@@ -200,7 +201,7 @@ def check(device, physics, steps):
     return report
 
 
-def train_and_evaluate(device, physics, steps, seed=7):
+def train_and_evaluate(device, physics, steps, seed=7, num_envs=1):
     from vuer_lab.config import configured
     from vuer_lab.training import evaluate, train
 
@@ -210,9 +211,13 @@ def train_and_evaluate(device, physics, steps, seed=7):
         {
             "target": ENV_ID,
             "seed": seed,
+            "num_envs": num_envs,
             "total_steps": steps,
-            "rollout_steps": 64,
+            # Isaac Lab's RSL-RL settings for Isaac-Cartpole; the PPO settings
+            # it does not list here are already Vuer Lab's defaults.
+            "rollout_steps": 16,
             "hidden_dims": (32, 32),
+            "normalize_observations": False,
             "learning_rate": 0.001,
             "output": str(output),
         }
@@ -235,12 +240,14 @@ def main():
     parser.add_argument("--physics", default=None)
     parser.add_argument("--steps", type=int, default=None)
     parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--num-envs", type=int, default=1, help="copies trained in one scene")
     args = parser.parse_args()
     if args.mode == "check":
         report = check(args.device, args.physics, args.steps or 300)
     else:
         report = train_and_evaluate(
-            args.device, args.physics, args.steps or 4096, seed=args.seed
+            args.device, args.physics, args.steps or 4096, seed=args.seed,
+            num_envs=args.num_envs,
         )
     print("RESULT " + json.dumps(report), flush=True)
 

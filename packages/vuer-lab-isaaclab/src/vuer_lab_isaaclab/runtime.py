@@ -120,12 +120,21 @@ class IsaacLabRuntime:
 
         configure_seed(seed)
 
-    def reset_scene(self, sim, scene) -> None:
+    def env_ids(self, ids, device):
+        """Environment indices for Isaac Lab's write methods, which take int32 on ``device``."""
+        import torch
+
+        return torch.tensor(list(ids), dtype=torch.int32, device=device)
+
+    def reset_scene(self, sim, scene, env_ids=None) -> None:
         """Reset like Isaac Lab's ManagerBasedEnv with a ``reset_scene_to_default`` event."""
         import torch
         from isaaclab.envs.mdp.events import reset_scene_to_default
 
-        env_ids = torch.arange(scene.num_envs, device=scene.device)
+        if env_ids is None:
+            env_ids = torch.arange(scene.num_envs, device=scene.device)
+        else:
+            env_ids = torch.as_tensor(list(env_ids), dtype=torch.long, device=scene.device)
         scene.reset(env_ids)
         reset_scene_to_default(SimpleNamespace(scene=scene), env_ids)
         scene.write_data_to_sim()

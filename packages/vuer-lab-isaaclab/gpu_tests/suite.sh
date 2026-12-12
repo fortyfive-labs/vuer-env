@@ -65,15 +65,19 @@ serve_and_run() {  # name kind target
 }
 
 ALL="unit check_physx check_newton check_cpu determinism parity rigid_reset usd_default camera
-errors worker_thread soak train_physx_seed1 train_physx_seed2 train_newton cli_train_play serve_shm
-serve_ws"
+errors worker_thread soak vec_parity vec_batch vec_speed train_physx_seed1 train_vec_physx_seed1
+train_vec_physx_seed2 train_vec_newton cli_train_play serve_shm serve_ws"
+# A policy that balances scores about +10 over 600 evaluation steps; pushing nothing, about -93.
+BALANCED=5
+VEC_ENVS=${VEC_ENVS:-64}
 for stage in ${*:-$ALL}; do
   case $stage in
     unit) run unit "$PY" -m unittest discover -s tests ;;
     check_physx) run check_physx "$PY" examples/cartpole.py check ;;
     check_newton) run check_newton "$PY" examples/cartpole.py check --physics newton_mjwarp ;;
     check_cpu) run check_cpu "$PY" examples/cartpole.py check --device cpu ;;
-    determinism|rigid_reset|camera|errors|worker_thread) run $stage "$PY" "$STAGES_PY" $stage ;;
+    determinism|rigid_reset|camera|errors|worker_thread|vec_parity|vec_batch|vec_speed)
+      run $stage "$PY" "$STAGES_PY" $stage ;;
     usd_default) run usd_default "$PY" "$STAGES_PY" usd_default "$WORK" ;;
     soak) run soak "$PY" "$STAGES_PY" soak --steps 30000 ;;
     parity)
@@ -83,14 +87,20 @@ for stage in ${*:-$ALL}; do
     train_physx_seed1) run $stage "$PY" "$STAGES_PY" train --seed 1 ;;
     train_physx_seed2) run $stage "$PY" "$STAGES_PY" train --seed 2 ;;
     train_newton) run $stage "$PY" "$STAGES_PY" train --physics newton_mjwarp --seed 1 ;;
+    train_vec_physx_seed*)
+      run $stage "$PY" "$STAGES_PY" train --num-envs "$VEC_ENVS" --steps 200000 \
+        --seed "${stage##*seed}" --min-reward $BALANCED ;;
+    train_vec_newton)
+      run $stage "$PY" "$STAGES_PY" train --num-envs "$VEC_ENVS" --steps 200000 \
+        --physics newton_mjwarp --seed 1 --min-reward $BALANCED ;;
     cli_train_play)
       "$PY" "$STAGES_PY" make_bundle "$WORK/bundle" > /dev/null
       rm -rf "$WORK/cli-run"
-      printf '{"target": "vuer-lab-isaaclab/cartpole-v0", "seed": 3, "total_steps": 50000, "rollout_steps": 64, "hidden_dims": [32, 32], "output": "%s"}\n' \
-        "$WORK/cli-run" > "$WORK/run.json"
+      printf '{"target": "vuer-lab-isaaclab/cartpole-v0", "seed": 3, "num_envs": %s, "total_steps": 200000, "rollout_steps": 16, "hidden_dims": [32, 32], "normalize_observations": false, "output": "%s"}\n' \
+        "$VEC_ENVS" "$WORK/cli-run" > "$WORK/run.json"
       run cli_train "$BIN/vuer-lab" --bundle "$WORK/bundle" train "$WORK/run.json"
       run cli_play "$BIN/vuer-lab" --bundle "$WORK/bundle" play "$WORK/cli-run/policy.pt" --seed 3 --steps 600
-      run cli_play_check "$PY" "$STAGES_PY" cli_check "$WORK/cli_play.log" ;;
+      run cli_play_check "$PY" "$STAGES_PY" cli_check "$WORK/cli_play.log" --min-reward $BALANCED ;;
     serve_shm)
       "$PY" "$STAGES_PY" make_bundle "$WORK/bundle" > /dev/null
       serve_and_run serve_shm shm "shm://$WORK/sim.sock" ;;
@@ -99,6 +109,7 @@ for stage in ${*:-$ALL}; do
       export VUER_ENV_TOKEN=${VUER_ENV_TOKEN:-gpu-suite-token}
       serve_and_run serve_ws ws "ws://127.0.0.1:8791" ;;
     curve_physx_seed*) run $stage "$PY" "$STAGES_PY" curve --seed "${stage##*seed}" --steps "${CURVE_STEPS:-200000}" ;;
+    curve_vec_physx_seed*) run $stage "$PY" "$STAGES_PY" curve --num-envs "$VEC_ENVS" --seed "${stage##*seed}" --steps "${CURVE_STEPS:-200000}" ;;
     curve_newton_seed*) run $stage "$PY" "$STAGES_PY" curve --physics newton_mjwarp --seed "${stage##*seed}" --steps "${CURVE_STEPS:-200000}" ;;
     *) echo "unknown stage $stage"; FAILED=$((FAILED + 1)) ;;
   esac

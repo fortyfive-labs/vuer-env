@@ -36,7 +36,8 @@ class FakeScene:
     def __init__(self, cfg, calls):
         self.cfg = cfg
         self.calls = calls
-        self.robot = types.SimpleNamespace(joint_pos=np.zeros((1, 2)))
+        self.num_envs = getattr(cfg, "num_envs", 1)
+        self.robot = types.SimpleNamespace(joint_pos=np.zeros((self.num_envs, 2)))
 
     def __getitem__(self, name):
         return {"robot": self.robot}[name]
@@ -67,9 +68,16 @@ class FakeRuntime:
     def seed(self, seed):
         self.calls.append(("seed", seed))
 
-    def reset_scene(self, sim, scene):
-        scene.robot.joint_pos = np.zeros((1, 2))
-        self.calls.append("reset_scene")
+    def env_ids(self, ids, device):
+        return tuple(ids)
+
+    def reset_scene(self, sim, scene, env_ids=None):
+        if env_ids is None:
+            scene.robot.joint_pos = np.zeros((scene.num_envs, 2))
+            self.calls.append("reset_scene")
+        else:
+            scene.robot.joint_pos[list(env_ids)] = 0
+            self.calls.append(("reset_scene", tuple(env_ids)))
 
     def close(self, sim):
         self.calls.append("close")
