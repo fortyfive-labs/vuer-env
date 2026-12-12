@@ -110,8 +110,9 @@ Then `vuer-lab --bundle <folder> train|play|serve` uses Isaac Lab physics.
 - One open scene per process: Isaac Lab has one simulation context per
   process. A new scene can open after the last one closes. For several clients
   of `shm_server`, run one server per client.
-- One environment per scene: Vuer Lab's task env steps a single environment,
-  so Isaac Lab's GPU batching is not used yet.
+- One environment per scene, and one scene per process: Vuer Lab training
+  with Isaac Lab must use `num_envs=1`, and Isaac Lab's GPU batching is not
+  used yet.
 - Isaac Sim stays on one thread, and all calls into it run there in turn.
 - One environment learns slowly. On the cart-pole, Vuer Lab's PPO improves
   from about -93 (no push) to about -20 per 600 steps, but does not learn to
