@@ -66,7 +66,7 @@ serve_and_run() {  # name kind target
 
 ALL="unit check_physx check_newton check_cpu determinism parity rigid_reset usd_default camera
 errors worker_thread soak vec_parity vec_batch vec_speed train_physx_seed1 train_vec_physx_seed1
-train_vec_physx_seed2 train_vec_newton cli_train_play serve_shm serve_ws"
+train_vec_physx_seed2 train_vec_newton sim_backend cli_train_play serve_shm serve_ws"
 # A policy that balances scores about +10 over 600 evaluation steps; pushing nothing, about -93.
 BALANCED=5
 VEC_ENVS=${VEC_ENVS:-64}
@@ -101,6 +101,26 @@ for stage in ${*:-$ALL}; do
       run cli_train "$BIN/vuer-lab" --bundle "$WORK/bundle" train "$WORK/run.json"
       run cli_play "$BIN/vuer-lab" --bundle "$WORK/bundle" play "$WORK/cli-run/policy.pt" --seed 3 --steps 600
       run cli_play_check "$PY" "$STAGES_PY" cli_check "$WORK/cli_play.log" --min-reward $BALANCED ;;
+    sim_backend)
+      # Install a stock cart-pole engine, then Isaac Lab for the same id, as packages.
+      "$PY" "$STAGES_PY" sim_backend_pkg "$WORK/pkgs" > /dev/null
+      PYTHONPATH="$WORK/pkgs/stock" run sim_backend_stock "$PY" "$STAGES_PY" sim_backend --stock-only
+      PYTHONPATH="$WORK/pkgs/stock:$WORK/pkgs/isaac" run sim_backend_isaac "$PY" "$STAGES_PY" sim_backend
+      # A server of the stock id, which runs Isaac Lab; the client keeps the stock id's target.
+      rm -f "$WORK/stock.sock"
+      start=$(date +%s)
+      PYTHONPATH="$WORK/pkgs/stock:$WORK/pkgs/isaac" "$PY" -m vuer_env.transport.shm_server \
+        vuer-lab-isaaclab-test/cartpole-v0 --socket "$WORK/stock.sock" --max-clients 1 \
+        > "$WORK/sim_backend_serve-server.log" 2>&1 &
+      pid=$!
+      for _ in $(seq 300); do [ -S "$WORK/stock.sock" ] && break; kill -0 $pid 2>/dev/null || break; sleep 1; done
+      { "$PY" "$STAGES_PY" remote_client "shm://$WORK/stock.sock" --episode-steps 200 \
+        && "$PY" "$STAGES_PY" remote_train "shm://$WORK/stock.sock" "$WORK"; } > "$WORK/sim_backend_serve.log" 2>&1
+      rc=$?
+      kill $pid 2>/dev/null; wait $pid 2>/dev/null
+      if grep -q Traceback "$WORK/sim_backend_serve-server.log"; then rc=1; fi
+      grep -q "Isaac" "$WORK/sim_backend_serve-server.log" || { echo "    the server did not start Isaac Lab"; rc=1; }
+      report sim_backend_serve $rc "$start" "$WORK/sim_backend_serve.log" ;;
     serve_shm)
       "$PY" "$STAGES_PY" make_bundle "$WORK/bundle" > /dev/null
       serve_and_run serve_shm shm "shm://$WORK/sim.sock" ;;

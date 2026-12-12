@@ -121,6 +121,44 @@ def register_tasks():
 Then `vuer-lab --bundle <folder> train|play|serve` uses Isaac Lab physics, and
 `"num_envs": 64` in `run.json` trains 64 copies in one scene.
 
+## Install Isaac Lab as the engine of existing task ids
+
+A task id that another engine already registers can run on Isaac Lab without
+any change to the applications that use it. Vuer Env replaces the simulator
+behind an id when an installed package declares a `vuer_env.sim_backends`
+entry point. Declare one `TaskBackend` per id, in the package that holds the
+Isaac Lab version of the task:
+
+```python
+# my_tasks/isaaclab.py
+from vuer_lab_isaaclab import TaskBackend, vec_registrar
+
+from .cartpole import isaaclab_task_cfg  # the task written for Isaac Lab
+
+cartpole = TaskBackend("example/cartpole-v0", isaaclab_task_cfg)
+SIMULATION_FACTORIES = {"example/cartpole-v0": "my_tasks.isaaclab:cartpole"}
+register_vec_envs = vec_registrar(cartpole)
+```
+
+```toml
+[project.entry-points."vuer_env.sim_backends"]
+my-tasks-isaaclab = "my_tasks.isaaclab:SIMULATION_FACTORIES"
+
+[project.entry-points."vuer_env.vec_envs"]
+my-tasks-isaaclab = "my_tasks.isaaclab:register_vec_envs"
+```
+
+With the package installed, `vuer_env.make("example/cartpole-v0")`, servers of
+that id and `vuer-lab` training all run Isaac Lab. The stock registration still
+defines the id: `isaaclab_task_cfg` receives its defaults, or its typed config,
+so both engines use the same settings. The `vuer_env.vec_envs` entry point adds
+the batched form, so training with `num_envs` above 1 puts the copies in one
+scene; without it, a second environment cannot open.
+
+Each task needs its own Isaac Lab version: a `scene` function that builds the
+robot as Isaac Lab assets, and terms that read and write Isaac Lab data. Vuer
+Env cannot derive these from another engine's task.
+
 ## Limits
 
 - One open scene per process: Isaac Lab has one simulation context per
@@ -155,7 +193,8 @@ and actions repeat exactly; that it matches Isaac Lab's own `Isaac-Cartpole-v0`
 step for step; resets of rigid objects; a plain USD model; a camera; error
 handling; a 30,000-step soak; many copies in one scene (equal to one
 environment, independent, and their speed); PPO training with 1 and 64 copies;
-the `vuer-lab --bundle` CLI; and serving over shared memory and WebSocket.
+the `vuer-lab --bundle` CLI; Isaac Lab installed as the engine of a stock
+task id (`sim_backends`); and serving over shared memory and WebSocket.
 
 If editable installs resolve a symlinked path, such as `/work` to
 `/export/work`, compute nodes that mount only `/work` cannot import Isaac Lab.

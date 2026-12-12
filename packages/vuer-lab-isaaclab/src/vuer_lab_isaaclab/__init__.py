@@ -1,5 +1,6 @@
 """Run Vuer Lab tasks on Isaac Lab physics. Importing this does not import Isaac Lab."""
 
+from .backends import TaskBackend, vec_registrar
 from .scene import IsaacLabOptions, IsaacLabScene
 from .thread import IsaacLabEnv, isaac_thread, on_isaac_thread
 from .vec_env import IsaacLabVecEnv, make_task_vec_env, register_task
@@ -14,6 +15,8 @@ __all__ = [
     "make_task_vec_env",
     "on_isaac_thread",
     "register_task",
+    "TaskBackend",
+    "vec_registrar",
 ]
 
 

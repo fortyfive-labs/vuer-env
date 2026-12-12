@@ -628,6 +628,172 @@ def vec_speed(sizes=(1, 64, 1024, 4096), steps=100):
     return report
 
 
+# ------------------------------------------- Isaac Lab as an installed engine
+
+STOCK_ID = "vuer-lab-isaaclab-test/cartpole-v0"
+STOCK_EPISODE_STEPS = 200  # the stock registration's setting, which Isaac Lab must use too
+
+STOCK_MODULE = """\"\"\"A stock cart-pole engine in NumPy: the task id that Isaac Lab replaces.\"\"\"
+
+import numpy as np
+
+from vuer_env import Env, EnvSpec, registry
+from vuer_env.spaces import Box, Dict
+
+ID = {stock_id!r}
+LIMITS = Box(-np.inf, np.inf, shape=(2,), dtype=np.float32)
+
+
+class StockCartpole(Env):
+    spec = EnvSpec(backend="sim", connection="direct", rate_hz=60.0)
+    action_space = Box(-1, 1, shape=(1,), dtype=np.float32)
+    observation_space = Dict({{"policy": Dict({{"joint_pos": LIMITS, "joint_vel": LIMITS}})}})
+
+    def __init__(self, episode_steps=300):
+        self.episode_steps = episode_steps
+        self.rng = np.random.default_rng()
+
+    def _obs(self):
+        return {{"policy": {{"joint_pos": self.q.astype(np.float32), "joint_vel": self.v.astype(np.float32)}}}}
+
+    def reset(self, *, seed=None, options=None):
+        if seed is not None:
+            self.rng = np.random.default_rng(seed)
+        self.q = np.array([self.rng.uniform(-1, 1), self.rng.uniform(-0.25, 0.25) * np.pi])
+        self.v = np.zeros(2)
+        self.t = 0
+        return self._obs(), {{}}
+
+    def step(self, action, *, modes=None, dt=None):
+        force, dt = 100.0 * float(action[0]), 1 / 60
+        theta = self.q[1]
+        pole_acc = 9.81 * np.sin(theta) - 0.1 * force * np.cos(theta)
+        self.v += dt * np.array([force, pole_acc])
+        self.q += dt * self.v
+        self.t += 1
+        out = abs(self.q[0]) > 3
+        reward = (1.0 - self.q[1] ** 2 - 2.0 * out) / 60
+        return self._obs(), reward, out, self.t >= self.episode_steps, {{}}
+
+    def close(self):
+        pass
+
+
+def register():
+    registry.register(ID, StockCartpole, episode_steps={episode_steps})
+"""
+
+ISAAC_MODULE = """\"\"\"Isaac Lab as the engine of the stock cart-pole id.\"\"\"
+
+import dataclasses
+import sys
+
+sys.path.insert(0, {examples!r})
+
+import cartpole  # noqa: E402
+from vuer_lab_isaaclab import TaskBackend, vec_registrar  # noqa: E402
+
+ID = {stock_id!r}
+
+
+def task_cfg(episode_steps=300):
+    \"\"\"The cart-pole written for Isaac Lab, with the stock registration's settings.\"\"\"
+    cfg = cartpole.task_cfg({device!r})
+    return dataclasses.replace(cfg, scene=dataclasses.replace(cfg.scene, episode_steps=episode_steps))
+
+
+backend = TaskBackend(ID, task_cfg)
+SIMULATION_FACTORIES = {{ID: "isaac_cartpole:backend"}}
+register_vec_envs = vec_registrar(backend)
+"""
+
+
+def _package(folder, name, module, entry_points):
+    """Install ``module`` as a distribution on ``folder``: put ``folder`` on PYTHONPATH."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name}.py").write_text(module)
+    info = folder / f"{name}-0.1.dist-info"
+    info.mkdir(exist_ok=True)
+    (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: 0.1\n")
+    (info / "entry_points.txt").write_text(entry_points)
+
+
+def sim_backend_pkg(root):
+    """Two installable packages: a stock cart-pole engine, and Isaac Lab for its id."""
+    root = Path(root)
+    _package(
+        root / "stock", "stock_cartpole",
+        STOCK_MODULE.format(stock_id=STOCK_ID, episode_steps=STOCK_EPISODE_STEPS),
+        "[vuer_env.envs]\nstock-cartpole = stock_cartpole:register\n",
+    )
+    _package(
+        root / "isaac", "isaac_cartpole",
+        ISAAC_MODULE.format(
+            stock_id=STOCK_ID, device=DEVICE,
+            examples=str(Path(cartpole.__file__).resolve().parent),
+        ),
+        "[vuer_env.sim_backends]\nisaac-cartpole = isaac_cartpole:SIMULATION_FACTORIES\n"
+        "[vuer_env.vec_envs]\nisaac-cartpole = isaac_cartpole:register_vec_envs\n",
+    )
+    return {"root": str(root), "id": STOCK_ID}
+
+
+def sim_backend(stock_only, num_envs, steps, min_reward):
+    """The stock id runs on the stock engine, or on Isaac Lab once its backend is installed."""
+    from vuer_env.vector import SyncVecEnv, make_vec
+    from vuer_lab_isaaclab import IsaacLabEnv, IsaacLabVecEnv
+
+    with make(STOCK_ID) as env:
+        engine = type(env).__name__
+        if stock_only:
+            assert engine == "StockCartpole", engine
+            envs = make_vec(STOCK_ID, 4)
+            assert isinstance(envs, SyncVecEnv), type(envs)
+            envs.close()
+            return {"engine": engine, "vec": type(envs).__name__}
+        assert isinstance(env, IsaacLabEnv), engine
+        # The stock setting reaches Isaac Lab: with no push, the pole falls and the
+        # cart stays on the track, so the episode ends at the stock length.
+        env.reset(seed=0)
+        for length in range(1, 400):
+            _, _, terminated, truncated, _ = env.step(np.zeros(1, np.float32))
+            if terminated or truncated:
+                break
+        assert (truncated, length) == (True, STOCK_EPISODE_STEPS), (terminated, truncated, length)
+    envs = make_vec(STOCK_ID, 8)
+    try:
+        assert isinstance(envs, IsaacLabVecEnv), type(envs)
+        assert envs.cfg.scene.episode_steps == STOCK_EPISODE_STEPS
+        envs.reset(seed=0)
+        envs.step(np.zeros((8, 1), np.float32))
+    finally:
+        envs.close()
+    report = cartpole_training(STOCK_ID, num_envs, steps, seed=1)
+    report.update(engine=engine, vec="IsaacLabVecEnv", episode_steps=length, min_reward=min_reward)
+    assert report["eval"]["reward"] > min_reward, report
+    return report
+
+
+def cartpole_training(target, num_envs, steps, seed):
+    """Train ``target`` with the cart-pole example's settings, then evaluate 600 steps."""
+    import tempfile
+
+    from vuer_lab.config import configured
+    from vuer_lab.training import evaluate
+    from vuer_lab.training import train as run_training
+
+    output = Path(tempfile.mkdtemp(prefix="vuer-lab-isaaclab-")) / "run"
+    start = time.perf_counter()
+    checkpoint = run_training(configured({
+        "target": target, "seed": seed, "num_envs": num_envs, "total_steps": steps,
+        "rollout_steps": 16, "hidden_dims": (32, 32), "normalize_observations": False,
+        "learning_rate": 0.001, "output": str(output),
+    }))
+    seconds = time.perf_counter() - start
+    return {"num_envs": num_envs, "train_seconds": seconds,
+            "eval": evaluate(target, checkpoint, seed=11, steps=600)}
+
+
 def make_bundle(root):
     """A local task bundle whose Isaac Lab backend registers the cart-pole task."""
     root = Path(root)
@@ -654,14 +820,14 @@ def make_bundle(root):
     return {"bundle": str(root), "task": cartpole.ENV_ID}
 
 
-def remote_client(target):
+def remote_client(target, episode_steps):
     """Drive the served task like a local one."""
     with make(target, token=os.environ.get("VUER_ENV_TOKEN")) as env:
         assert env.action_space.shape == (1,), env.action_space
         obs, _ = env.reset(seed=0)
         start = float(obs["policy"]["joint_pos"][cartpole.POLE])
         steps = 0
-        for steps in range(1, 301):
+        for steps in range(1, episode_steps + 1):
             obs, reward, terminated, truncated, _ = env.step(np.zeros(1, np.float32))
             assert np.isfinite(reward)
             if terminated or truncated:
@@ -673,7 +839,7 @@ def remote_client(target):
             obs, *_ = env.step(np.ones(1, np.float32))
         moved = float(obs["policy"]["joint_pos"][0]) - cart0
     report = {"steps": steps, "pole_start_end": [start, end], "cart_move_push_right": moved}
-    assert steps == 300 and abs(end) > abs(start) + 0.1 and moved > 0.01, report
+    assert steps == episode_steps and abs(end) > abs(start) + 0.1 and moved > 0.01, report
     return report
 
 
@@ -741,10 +907,18 @@ def main():
     p.add_argument("--steps", type=int, default=50000)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--min-reward", type=float, default=MIN_REWARD)
+    p = sub.add_parser("sim_backend_pkg")
+    p.add_argument("root")
+    p = sub.add_parser("sim_backend")
+    p.add_argument("--stock-only", action="store_true")
+    p.add_argument("--num-envs", type=int, default=64)
+    p.add_argument("--steps", type=int, default=200000)
+    p.add_argument("--min-reward", type=float, default=5.0)
     p = sub.add_parser("make_bundle")
     p.add_argument("root")
     p = sub.add_parser("remote_client")
     p.add_argument("target")
+    p.add_argument("--episode-steps", type=int, default=300)
     p = sub.add_parser("remote_train")
     p.add_argument("target")
     p.add_argument("workdir")
