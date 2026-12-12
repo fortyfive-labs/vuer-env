@@ -20,6 +20,8 @@ from vuer_lab_isaaclab import (
 )
 
 from vuer_env import Env, EnvSpec, registry
+from params_proto import proto
+from vuer_env.interface import EnvConfig
 from vuer_env import vector as vector_module
 from vuer_env.spaces import Box, Dict
 from vuer_env.vector import SyncVecEnv, make_vec
@@ -71,7 +73,7 @@ def entry_points_with(installed):
         ],
         vector_module.VEC_ENTRY_POINT_GROUP: [
             EntryPoint(
-                "isaaclab", f"{__name__}:register_vec_envs", vector_module.VEC_ENTRY_POINT_GROUP
+                "isaaclab", f"{__name__}:register_all_vec_envs", vector_module.VEC_ENTRY_POINT_GROUP
             )
         ],
     }
@@ -85,14 +87,47 @@ def entry_points_with(installed):
     return entry_points
 
 
+TYPED_ID = "vuer-lab-isaaclab-test/typed-v0"
+
+
+@proto
+class StockConfig(EnvConfig):
+    """A typed config of the stock registration."""
+
+    backend: str | None = "sim"
+    episode_steps: int = 6
+
+
+def make_stock_from_config(config, *, entry=None):
+    return StockEnv(config.episode_steps)
+
+
+def isaaclab_task_from_config(config):
+    """The Isaac Lab task reads the same typed config as the stock engine."""
+    assert isinstance(config, StockConfig), config
+    return isaaclab_task_cfg(config.episode_steps)
+
+
+typed_backend = TaskBackend(TYPED_ID, isaaclab_task_from_config)
+SIMULATION_FACTORIES[TYPED_ID] = f"{__name__}:typed_backend"
+
+
+def register_all_vec_envs():
+    register_vec_envs()
+    typed_backend.register_vec()
+
+
 class BackendTests(unittest.TestCase):
     def setUp(self):
         SEEN.clear()
         registry.register(STOCK_ID, StockEnv, episode_steps=7)
         registry._sim_backends.cache_clear()
         self.addCleanup(registry._sim_backends.cache_clear)
-        vector_module._VEC_REGISTRY.pop(STOCK_ID, None)
-        self.addCleanup(vector_module._VEC_REGISTRY.pop, STOCK_ID, None)
+        if TYPED_ID not in registry._REGISTRY:
+            registry.register(TYPED_ID, make_stock_from_config)(StockConfig)
+        for env_id in (STOCK_ID, TYPED_ID):
+            vector_module._VEC_REGISTRY.pop(env_id, None)
+            self.addCleanup(vector_module._VEC_REGISTRY.pop, env_id, None)
         self.addCleanup(setattr, vector_module, "_VEC_PLUGINS_LOADED", vector_module._VEC_PLUGINS_LOADED)
         vector_module._VEC_PLUGINS_LOADED = False
         original = IsaacLabScene.__init__
@@ -149,6 +184,27 @@ class BackendTests(unittest.TestCase):
         envs = make_vec(STOCK_ID, 2, episode_steps=4)
         self.assertEqual(envs.cfg.scene.episode_steps, 4)
         envs.close()
+
+    def test_typed_config_reaches_the_isaac_lab_task(self):
+        self.installed(False)
+        with registry.make(TYPED_ID) as env:
+            self.assertIs(type(env), StockEnv)
+            self.assertEqual(env.episode_steps, 6)
+        registry._sim_backends.cache_clear()
+        self.installed()
+        env = registry.make(TYPED_ID, episode_steps=8)
+        try:
+            self.assertIsInstance(env, IsaacLabEnv)
+            self.assertEqual(env.cfg.scene.episode_steps, 8)
+        finally:
+            env.close()
+        envs = make_vec(TYPED_ID, 2)
+        try:
+            self.assertIsInstance(envs, IsaacLabVecEnv)
+            self.assertEqual(envs.cfg.scene.episode_steps, 6)
+        finally:
+            envs.close()
+        self.assertEqual(SEEN, [8, 6])
 
     @unittest.skipUnless(importlib.util.find_spec("torch"), "training needs torch")
     def test_vuer_lab_trains_the_copies(self):
