@@ -54,6 +54,9 @@ class FakeRuntime:
     def __init__(self):
         self.calls = []
 
+    def require(self):
+        pass
+
     def simulation(self, *, physics_dt, device, physics, launcher, scene_cfg):
         self.calls.append(("simulation", physics_dt, device, physics, launcher))
         return FakeSim(self.calls)
@@ -227,6 +230,26 @@ class IsaacLabSceneTests(unittest.TestCase):
             [sys.executable, "-c", code], capture_output=True, text=True, check=True
         )
         self.assertEqual(result.stdout.strip(), "False")
+
+    def test_missing_isaac_lab_fails_before_any_scene_work(self):
+        from unittest.mock import patch
+
+        from vuer_lab_isaaclab import runtime
+
+        built = []
+        sys.modules[__name__].recording_scene = lambda cfg: built.append(cfg)
+        cfg = self.scene_cfg(scene=f"{__name__}:recording_scene")
+        real_find_spec = runtime.importlib.util.find_spec
+        with patch.object(
+            runtime.importlib.util,
+            "find_spec",
+            side_effect=lambda name, *a: None if name == "isaaclab" else real_find_spec(name, *a),
+        ):
+            with self.assertRaisesRegex(ModuleNotFoundError, "uv sync --extra isaacsim") as caught:
+                IsaacLabScene(cfg)
+        self.assertEqual(caught.exception.name, "isaaclab")
+        self.assertEqual(built, [])  # the task's scene function never ran
+        self.assertIsNone(IsaacLabScene._open)
 
 
 if __name__ == "__main__":

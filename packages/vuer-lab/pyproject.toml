@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vuer-lab"
-version = "0.1.0"
+version = "0.1.1"
 description = "Policy training and experiment sweeps for vuer-env"
 readme = "README.md"
 requires-python = ">=3.11"

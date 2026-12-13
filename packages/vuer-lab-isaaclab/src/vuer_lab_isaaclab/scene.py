@@ -112,6 +112,7 @@ class IsaacLabScene:
         self._thread = threading.current_thread()
         self._runtime = runtime or IsaacLabRuntime()
         self._closed = False
+        self._runtime.require()
         # Build the scene config first: it is checked before Isaac Sim starts, and
         # launch_simulation reads it to start what the scene needs, such as cameras.
         scene_cfg = (

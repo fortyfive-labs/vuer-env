@@ -6,6 +6,7 @@ pass a fake runtime on machines without Isaac Sim or a GPU.
 """
 
 import atexit
+import importlib.util
 import signal
 import threading
 from contextlib import ExitStack, contextmanager
@@ -35,11 +36,25 @@ def _main_thread_signals_only():
         signal.signal = install
 
 
+INSTALL_HELP = (
+    "Isaac Lab is not installed in this Python environment. vuer-lab-isaaclab runs "
+    "tasks on Isaac Lab 3.0 but does not install it: install Isaac Lab with Isaac Sim "
+    "(in an Isaac Lab checkout: uv sync --extra isaacsim), then install "
+    "vuer-lab-isaaclab into that environment."
+)
+
+
 class IsaacLabRuntime:
     """Build Isaac Lab objects. A started runtime (such as Kit) lives until the process exits."""
 
     _runtimes: ExitStack | None = None
     _thread: threading.Thread | None = None  # Kit stays on the thread that started it
+
+    @staticmethod
+    def require() -> None:
+        """Raise a clear error before any scene work if Isaac Lab is not installed."""
+        if importlib.util.find_spec("isaaclab") is None:
+            raise ModuleNotFoundError(INSTALL_HELP, name="isaaclab")
 
     @staticmethod
     def _shutdown():

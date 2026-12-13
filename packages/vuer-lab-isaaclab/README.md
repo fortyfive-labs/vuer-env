@@ -33,6 +33,11 @@ uv pip install -p .venv/bin/python -e path/to/vuer-env \
   -e path/to/vuer-env/packages/vuer-lab -e path/to/vuer-env/packages/vuer-lab-isaaclab
 ```
 
+Isaac Lab is not a pip dependency of this package, so install it first. Its
+torch build satisfies Vuer Lab's `torch` requirement, so the installer keeps
+it; do not let a resolver replace it with another build. Without Isaac Lab,
+building a scene raises `ModuleNotFoundError` with these steps.
+
 Importing `vuer_lab_isaaclab` does not import Isaac Lab. The simulation runtime
 starts when the first scene is built, through Isaac Lab's `launch_simulation`.
 It starts Kit only when the scene needs it.
