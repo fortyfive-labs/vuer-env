@@ -18,7 +18,10 @@ Supply one of three targets in `run.json`:
   container on the same machine through shared memory;
 - a `ws://` or `wss://` URL, to reach a simulation on another machine.
 
-Local training can run several independent environments in one process. A
+Local training can run several independent environments in one process. If
+the target is also registered as a native `VecEnv` (`vuer_env.register_vec`),
+such as a GPU simulator that holds many copies in one scene, training builds
+`num_envs` copies there and steps them in one call. A
 shared-memory target opens one simulation per environment, up to the server's
 `--max-clients`. A remote URL identifies one simulation environment. Set
 `VUER_ENV_TOKEN` on the machine running `vuer-lab` to authenticate a remote
