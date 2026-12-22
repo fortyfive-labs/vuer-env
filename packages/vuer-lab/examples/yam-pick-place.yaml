@@ -1,0 +1,7 @@
+task: yam-pick-place
+host: host-pick-place.yaml
+expert: scripted-pick-place
+dataset: episodes/yam-pick-place
+train_seeds: [0, 1, 2, 3, 4, 5, 6, 7]
+test_seeds: [8, 9]
+learner: behavior-cloning

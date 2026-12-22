@@ -11,6 +11,60 @@ python -m pip install vuer-lab
 
 To install both packages from source, run `uv pip install . ./packages/vuer-lab` from the repository root.
 
+## Teach YAM to place a cube in a tray
+
+Use recorded demonstrations to teach a policy the motion. Then replay a trial
+with an obstacle to see where that motion breaks down.
+
+This local example requires Python 3.11+, the Dreamlake CLI (`dl`) and access
+to the YAM bundle. Start in the repository root with an active virtual environment.
+
+```sh
+uv pip install . './packages/vuer-lab[pick-place]'
+mkdir yam-demo
+cp packages/vuer-lab/examples/*-pick-place.yaml yam-demo/
+cd yam-demo
+dl bundle pull 'fortyfive/yam-cube-lift@2#lift:vuer-env' -o yam
+
+cfg=yam-pick-place.yaml
+vuer-lab record "$cfg" --source expert
+vuer-lab replay "$cfg" --episode 001
+vuer-lab replay "$cfg" --episode 001 --add box --mode resimulate
+vuer-lab train "$cfg"
+vuer-lab evaluate "$cfg" --compare expert --split test
+vuer-lab replay "$cfg" --episode clone-8
+```
+
+**Record.** The expert plans a grasp from the initial cube pose. A MuJoCo
+simulation runs the YAM arm with position servos, gravity compensation and a
+fixed tray. Only contact moves the cube. Each episode saves 50 Hz states,
+contacts and seven targets per step (six joint angles in radians and one
+coupled finger position in meters). Use a new `dataset` directory for a new run.
+
+**Replay.** Playback restores recorded states and prints a summary. Use
+`--mode resimulate` to run the commands through physics again. With `--add box`,
+check `box_contact` and the maximum change in cube position. The original
+recording stays intact.
+
+**Train and evaluate.** The clone fits an affine map from the initial cube
+XY coordinates to the full sequence of joint targets. It uses simulator state
+and runs open loop. The stationary arm, clone and expert each start from the
+same two held-out poses. Success requires a two-finger lift above 10 cm and
+a released cube resting in the tray for the final ten samples. Treat these
+two trials as a smoke test. This example runs headless and supports simulated
+state only. It does not control hardware.
+
+Find recordings (`001.npz` onward), weights (`clone.npz`), trial traces and
+`evaluation.json` under `episodes/yam-pick-place/`. To replay elsewhere, copy
+both YAML files and this directory, pull the same bundle and use the same
+MuJoCo version and example code. The loader checks both seed lists, the bundle
+index root hash and a digest of the scene code, model, meshes and simulation settings.
+
+To run the physics test from the repository root, set `VUER_YAM_BUNDLE` to the
+absolute path of the pulled `yam` directory and run `python -m pytest packages/vuer-lab/tests`.
+
+## Train a policy with PPO
+
 Supply one of three targets in `run.json`:
 
 - a registered environment ID, to run the simulation in the training process;
@@ -21,8 +75,11 @@ Supply one of three targets in `run.json`:
 Local training can run several independent environments in one process. A
 shared-memory target opens one simulation per environment, up to the server's
 `--max-clients`. A remote URL identifies one simulation environment. Set
-`VUER_ENV_TOKEN` on the machine running `vuer-lab` to authenticate a remote
-connection, or a shared-memory one when its server requires a token.
+`VUER_ENV_TOKEN` or `DL_ENV_TOKEN` on the machine running `vuer-lab` to
+authenticate a remote connection, or a shared-memory one when its server
+requires a token. If you set `VUER_ENV_URI` or `DL_ENV_URI`, the target must
+match that URI to use the token. For either setting, the first nonempty
+`VUER_ENV_` value takes precedence.
 
 ```json
 {
