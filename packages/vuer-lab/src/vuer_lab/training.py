@@ -12,7 +12,6 @@ from typing import Protocol
 
 import numpy as np
 import torch
-
 from vuer_env import make, registry
 
 from .algorithms import PPO
@@ -32,9 +31,18 @@ def open_env(target):
     """Open ``target``: a registered id (this process), a ``ws://``/``wss://`` URL
     (another machine) or a ``shm:///path`` socket (another container on this machine)."""
     remote, shared = is_remote(target), is_shared_memory(target)
-    token = os.environ.get("VUER_ENV_TOKEN") if remote or shared else None
+    token = None
+    if remote or shared:
+        uri = os.environ.get("VUER_ENV_URI") or os.environ.get("DL_ENV_URI")
+        token = os.environ.get("VUER_ENV_TOKEN") or os.environ.get("DL_ENV_TOKEN")
+        if token and uri and uri != target:
+            raise ValueError(
+                "The configured token belongs to a different environment URI"
+            )
     if remote and not token:
-        raise ValueError("Set VUER_ENV_TOKEN when connecting to a remote simulator")
+        raise ValueError(
+            "Set VUER_ENV_TOKEN or DL_ENV_TOKEN when connecting to a remote simulator"
+        )
     if not (remote or shared) and registry.get(target).kind == "robot":
         raise ValueError("vuer-lab requires a simulation environment")
     provider = make(target, token=token or None)
