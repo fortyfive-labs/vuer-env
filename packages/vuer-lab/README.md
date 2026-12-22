@@ -225,3 +225,57 @@ synchronous and outside that deadline.
 Use this helper for trusted policies that cooperate with async cancellation.
 They run in the same process as the environment. Choose the observation
 fields before calling the helper and keep private scoring separate.
+
+## Schedule independent robots in one simulation
+
+A fast arm can update its target while a slower arm keeps its last position.
+`ScheduledWorld` counts fixed simulation steps. It never waits for a policy
+or advances physics on a timer. Each call to `step()` closes the current
+decision window and advances the shared world once if all required targets
+are available.
+
+For a simulation with two one-joint arms, give each arm an initial target.
+Call the left policy on cycles 0, 2, 4, … and the right policy on 1, 5, 9, … .
+
+```python
+from vuer_lab.scheduling import Schedule, ScheduledWorld
+
+world = ScheduledWorld(
+    env,
+    schedules={"left": Schedule(period=2), "right": Schedule(period=4, phase=1)},
+    initial_actions={"left": [0.0], "right": [0.0]},
+    fallback_actions={"right": [0.2]},
+)
+world.reset(seed=42)
+left = world.due["left"]
+world.submit(left, [0.1])
+tick = world.step()  # cycle 0, left applied and right held at its initial target
+
+right = world.due["right"]
+tick = world.step()  # cycle 1, right missed its deadline and receives [0.2]
+assert tick.status == {"left": "scheduled_hold", "right": "missed_deadline"}
+assert not world.submit(right, [0.3])  # stale reply
+```
+
+Keep each handle from `world.due.items()` on the host. Dispatch only its
+`request.observation` to a worker. On the host thread, submit replies as they
+arrive. Each handle belongs to one cycle of one episode. Only the first valid
+reply is accepted. The host chooses the cutoff and calls `step()` even if
+some workers are still busy. Stop on `tick.terminated` or `tick.truncated`.
+
+**Missing commands.** Without a configured fallback, a missing target raises
+`MissedDeadline` before the simulation advances. Reset to start another
+episode. An explicit fallback replaces the missed target until the next
+scheduled update. Choose fallback values for the specific simulation.
+
+**Synchronized interactions.** To require a joint update every fourth cycle,
+set the right phase to zero and pass `sync_groups=({"left", "right"},)`.
+On cycles 0, 4, 8, … both replies must arrive. A missing reply aborts that
+episode even if a fallback is configured. On cycle 2 the left arm updates
+alone. The scheduler rejects groups whose schedules never coincide.
+
+**Clock boundaries.** Use separate environments and separate `ScheduledWorld`
+instances for independent simulation clocks. This prototype assumes one
+fixed-duration step per cycle and repeatable absolute position targets.
+Delta commands, variable-duration goals, worker isolation and hardware
+control are outside its scope. The host owns worker scheduling and cleanup.
