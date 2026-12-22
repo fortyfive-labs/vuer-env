@@ -191,3 +191,37 @@ print(rollout(task_id, Path("path/to/policy.pt"), seed=7, device="cpu"))
 The backend simulation and the checkpoint's tensor device are independent.
 The example uses CUDA for policy inference when available and accepts
 `device="cpu"` for CPU runs.
+
+## Run async policies in one environment
+
+Use `run_episode` when two arms share one simulation. Each policy gets its
+arm's observation from the same tick. The runner waits for both actions and
+checks them before it advances the world once.
+
+Pass an open synchronous environment and two async functions. Here the
+observation and action dictionaries use `left` and `right` as arm names.
+
+```python
+from vuer_lab.evaluation import run_episode
+
+async def evaluate_pair(env, left, right):
+    result = await run_episode(
+        env, policies={"left": left, "right": right}, seed=42, timeout_s=0.2
+    )
+    return result.steps
+```
+
+For a single policy, use `await run_episode(env, policy=both_arms, seed=42)`.
+It receives the whole observation and returns the complete action. Each
+callable takes one argument. The runner never passes reward or `info` to
+a policy. It stops on termination or truncation and reports the step count
+and both flags. The caller closes the environment.
+
+`timeout_s` gives all policies one shared deadline per tick. If a policy
+raises, supplies an invalid action or misses the deadline, the runner
+cancels outstanding calls and raises before stepping. Reset and step are
+synchronous and outside that deadline.
+
+Use this helper for trusted policies that cooperate with async cancellation.
+They run in the same process as the environment. Choose the observation
+fields before calling the helper and keep private scoring separate.
