@@ -3,7 +3,8 @@
 import unittest
 
 import numpy as np
-from vuer_env.spaces import Dict, JointSpace
+from vuer_env import EnvSpec
+from vuer_env.spaces import Box, Dict, JointSpace
 
 from vuer_lab.scheduling import MissedDeadline, Schedule, ScheduledWorld
 
@@ -147,6 +148,51 @@ class SchedulingTests(unittest.TestCase):
         with self.assertRaises(MissedDeadline):
             world.step()
         self.assertEqual(len(env.log), 4)
+
+    def test_reject_untyped_boxes_and_incompatible_declared_modes(self):
+        env = Arms()
+        env.action_space = Dict(
+            {key: Box(-10, 10, shape=(1,)) for key in ("left", "right")}
+        )
+        with self.assertRaisesRegex(ValueError, "absolute"):
+            make(env)
+        for mode in ("delta", "joint_goal", "joint_trajectory"):
+            env.spec = EnvSpec.from_dict(
+                {"backend": "sim", "actions": {"left": mode, "right": "joint_position"}}
+            )
+            with self.assertRaisesRegex(ValueError, "joint_position"):
+                make(env)
+            typed = Arms()
+            typed.spec = env.spec
+            with self.assertRaisesRegex(ValueError, "joint_position"):
+                make(typed)
+        env.spec = EnvSpec.from_dict(
+            {
+                "backend": "sim",
+                "actions": {"left": "joint_position", "right": "joint_position"},
+            }
+        )
+        make(env)
+
+    def test_reject_nonfinite_commands_even_with_unbounded_spaces(self):
+        env = Arms()
+        env.action_space = Dict(
+            {key: JointSpace(["q"], -np.inf, np.inf) for key in ("left", "right")}
+        )
+        with self.assertRaisesRegex(ValueError, "initial"):
+            ScheduledWorld(
+                env,
+                schedules={"left": Schedule(1), "right": Schedule(1)},
+                initial_actions={"left": [np.inf], "right": [0.0]},
+            )
+        with self.assertRaisesRegex(ValueError, "fallback"):
+            make(env, fallback_actions={"left": [-np.inf]})
+        world = make(env)
+        world.reset()
+        for invalid in (np.inf, -np.inf, np.nan):
+            with self.assertRaisesRegex(ValueError, "Invalid target"):
+                world.submit(world.due["left"], [invalid])
+        self.assertEqual(env.log, [])
 
     def test_configuration_guards(self):
         for args in ((0,), (2, 2), (2, -1), (1.5,), (True,)):

@@ -8,6 +8,16 @@ from math import gcd
 from types import MappingProxyType
 from typing import Any
 
+import numpy as np
+from vuer_env.spaces import Box, JointSpace
+
+
+def _valid_target(space, value):
+    array = np.asarray(value)
+    return (
+        array.dtype.kind in "iuf" and np.isfinite(array).all() and space.contains(value)
+    )
+
 
 @dataclass(frozen=True)
 class Schedule:
@@ -77,19 +87,33 @@ class ScheduledWorld:
             or not all(isinstance(s, Schedule) for s in self._schedules.values())
         ):
             raise ValueError("Supply one Schedule per Dict action channel")
-        for space in self._spaces.values():
-            if getattr(space, "quantity", "position") != "position" or getattr(
-                space, "kind", "box"
-            ) not in ("box", "joints"):
+        actions = getattr(getattr(env, "spec", None), "actions", None)
+        modes = actions.parts() if actions is not None else {}
+        for key, space in self._spaces.items():
+            # Goals and deltas can share the exact same shape and bounds as
+            # position targets. A plain Box needs an explicit control mode.
+            mode = modes.get(key)
+            if modes and mode != "joint_position":
+                raise ValueError(f"Expected joint_position mode for {key}")
+            if isinstance(space, JointSpace):
+                supported = space.quantity == "position"
+            else:
+                supported = isinstance(space, Box) and mode == "joint_position"
+            if not supported:
                 raise ValueError("Use repeatable absolute position targets")
         self._initial = deepcopy(dict(initial_actions))
-        if self._initial.keys() != self._spaces.keys() or not env.action_space.contains(
-            self._initial
+        if (
+            self._initial.keys() != self._spaces.keys()
+            or not all(
+                _valid_target(self._spaces[key], target)
+                for key, target in self._initial.items()
+            )
+            or not env.action_space.contains(self._initial)
         ):
             raise ValueError("Supply a valid initial action for every robot")
         self._fallback = deepcopy(dict(fallback_actions or {}))
         for key, target in self._fallback.items():
-            if key not in self._spaces or not self._spaces[key].contains(target):
+            if key not in self._spaces or not _valid_target(self._spaces[key], target):
                 raise ValueError(f"Invalid fallback action for {key}")
 
         self._groups = [frozenset(group) for group in sync_groups]
@@ -140,7 +164,7 @@ class ScheduledWorld:
         key = request.robot
         if self._requests.get(key) is not request or key in self._pending:
             return False
-        if not self._spaces[key].contains(action):
+        if not _valid_target(self._spaces[key], action):
             raise ValueError(f"Invalid target for {key}")
         self._pending[key] = deepcopy(action)
         return True

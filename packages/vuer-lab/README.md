@@ -277,5 +277,8 @@ alone. The scheduler rejects groups whose schedules never coincide.
 **Clock boundaries.** Use separate environments and separate `ScheduledWorld`
 instances for independent simulation clocks. This prototype assumes one
 fixed-duration step per cycle and repeatable absolute position targets.
+Use a position `JointSpace` or a `Box` with `joint_position` declared
+in `env.spec.actions.parts()`. All target values must be finite and within
+the action bounds. A declared action mode must be `joint_position`.
 Delta commands, variable-duration goals, worker isolation and hardware
 control are outside its scope. The host owns worker scheduling and cleanup.
