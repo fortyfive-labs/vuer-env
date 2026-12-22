@@ -43,6 +43,7 @@ from __future__ import annotations
 import math
 from abc import abstractmethod
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -189,6 +190,13 @@ class _ControllerLogic(Layer):
 
     # ------------------------------------------------------------ loop pieces
 
+    def _window_observation(self, observation):
+        # The next inner tick can overwrite a borrowed frame before observe()
+        # receives the completed window.
+        if getattr(self.unwrapped, "borrows_observations", False):
+            return deepcopy(observation)
+        return observation
+
     def _after_reset(self, inner_obs, info):
         self._inner_obs = inner_obs
         self._command = dict(self.initial_command(inner_obs))
@@ -197,7 +205,7 @@ class _ControllerLogic(Layer):
         self.outer_step_count = 0
         self.inner_step_count = 0
         self.on_reset(inner_obs, info)
-        window = ControlWindow(observations=[inner_obs], infos=[info])
+        window = ControlWindow(observations=[self._window_observation(inner_obs)], infos=[info])
         return self.observe(inner_obs, window), {"levels": [info]}
 
     def _accept_command(self, action, modes) -> None:
@@ -244,7 +252,7 @@ class _ControllerLogic(Layer):
     def _record(self, window: ControlWindow, tick: InnerTick) -> bool:
         """Add one tick to the outer step; return True when the outer step must end."""
         window.actions.append(tick.action)
-        window.observations.append(tick.observation)
+        window.observations.append(self._window_observation(tick.observation))
         window.infos.append(tick.info)
         return tick.terminated or tick.truncated
 

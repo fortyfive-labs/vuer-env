@@ -9,6 +9,7 @@ import unittest
 import numpy as np
 
 from vuer_env import Env, EnvSpec, aio, make, registry
+from vuer_env.controller import AsyncControllerEnv
 from vuer_env.protocol import RemoteError
 from vuer_env.spaces import Box, Dict, Discrete
 from vuer_env.transport.server import serve_simulation
@@ -129,13 +130,13 @@ class SharedMemoryTransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(shared, expected)
         self.assertEqual(rows, expected)
 
-    async def test_image_observation_matches_in_process_run(self):
+    async def test_owned_images_match_in_process_run_after_close(self):
         env_id = "test/shm-camera-v0"
         with make(env_id) as local:
             expected = [local.reset(seed=7)[0]]
             expected += [local.step(np.array([0.1, -0.2], dtype=np.float32))[0] for _ in range(3)]
         async with serve_shared_memory(env_id, self.path):
-            async with await aio.make(self.target) as env:
+            async with await aio.make(self.target, copy=True) as env:
                 received = [(await env.reset(seed=7))[0]]
                 for _ in range(3):
                     received.append((await env.step(np.array([0.1, -0.2], dtype=np.float32)))[0])
@@ -147,9 +148,9 @@ class SharedMemoryTransportTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(got["image"].flags.writeable)
             self.assertEqual(got["count"], want["count"])
 
-    async def test_views_are_read_only_and_reused(self):
+    async def test_default_views_are_read_only_and_reused(self):
         async with serve_shared_memory("test/shm-camera-v0", self.path):
-            async with await aio.make(self.target, copy=False) as env:
+            async with await aio.make(self.target) as env:
                 first, _ = await env.reset(seed=1)
                 self.assertFalse(first["image"].flags.writeable)
                 with self.assertRaises(ValueError):
@@ -158,6 +159,65 @@ class SharedMemoryTransportTests(unittest.IsolatedAsyncioTestCase):
                 second, *_ = await env.step(np.zeros(2, dtype=np.float32))
                 self.assertFalse(np.array_equal(first["image"], before))
                 np.testing.assert_array_equal(first["image"], second["image"])
+                self.assertTrue(np.shares_memory(first["state"], second["state"]))
+                self.assertFalse(first["state"].flags.writeable)
+                self.assertEqual((first["count"], second["count"]), (0, 1))
+                await env.reset(seed=1)
+                np.testing.assert_array_equal(first["image"], before)
+
+    async def test_sync_default_and_owned_arrays(self):
+        def check_sync():
+            with make(self.target) as env:
+                first, _ = env.reset(seed=2)
+                saved = first.copy()
+                second, *_ = env.step(np.array([0.5]))
+                self.assertFalse(first.flags.writeable)
+                self.assertTrue(np.shares_memory(first, second))
+                self.assertFalse(np.array_equal(first, saved))
+            with make(self.target, copy=True) as env:
+                first, _ = env.reset(seed=2)
+                second, *_ = env.step(np.array([0.5]))
+                env.reset(seed=7)
+            self.assertTrue(first.flags.owndata)
+            self.assertTrue(first.flags.writeable)
+            self.assertFalse(np.shares_memory(first, second))
+            np.testing.assert_array_equal(first, saved)
+
+        async with serve_shared_memory("test/shm-sim-v0", self.path):
+            await asyncio.to_thread(check_sync)
+
+    async def test_close_releases_client_but_preserves_live_buffer_exports(self):
+        async with serve_shared_memory("test/shm-sim-v0", self.path):
+            env = await aio.make(self.target, copy=False)
+            observation, _ = await env.reset(seed=2)
+            mapping = env._buffer
+            await env.close()
+            self.assertIsNone(env._buffer)
+            # Closing a borrowed array's backing mmap would leave an unsafe pointer.
+            self.assertFalse(mapping.closed)
+            del observation
+            mapping.close()
+            self.assertTrue(mapping.closed)
+
+    async def test_controller_keeps_distinct_inner_frames(self):
+        class Controller(AsyncControllerEnv):
+            action_space = Simulation.action_space
+
+            def control(self, command, inner_obs):
+                return np.array([0.25], dtype=np.float32)
+
+            def observe(self, inner_obs, window):
+                self.window = window
+                return inner_obs
+
+        async with serve_shared_memory("test/shm-sim-v0", self.path):
+            async with await aio.make(self.target) as inner:
+                env = Controller(inner, rate_hz=10, inner_rate_hz=20)
+                await env.reset(seed=0)
+                await env.step({})
+                frames = env.window.observations
+                await env.step({})
+                np.testing.assert_array_equal(frames, [[0.25], [0.5]])
 
     async def test_token_and_client_limit(self):
         async with serve_shared_memory("test/shm-sim-v0", self.path, token="secret"):

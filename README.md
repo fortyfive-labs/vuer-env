@@ -44,7 +44,10 @@ typed config. Applications keep their environment ID and configuration. With
 no alternate engine installed, the registered stock provider is used. With a `ws://` or `wss://` URL and a token, they load the remote client
 and connect over WebSocket. With a `shm:///path/to/socket` target, they connect
 to a simulation in another process or container on the same Linux machine and
-read array observations from shared memory. The original import paths remain available.
+read array observations from shared memory. With `shm://`, arrays are read-only
+views by default. Use each view before the next `step()`, `reset()` or `close()`.
+Pass `copy=True` if you keep observations for recording or training.
+The original import paths remain available.
 
 ## Serve a simulation
 

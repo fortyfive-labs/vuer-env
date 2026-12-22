@@ -5,10 +5,9 @@
 Both behave like the WebSocket clients: the same spec, spaces, reset, step and
 errors, and a failed or timed-out request closes the env without a retry.
 
-Observation arrays are read from the server's sealed buffer. With
-``copy=True`` (the default) each reply returns new arrays, as the other
-transports do. With ``copy=False`` the arrays are read-only views that the
-next ``reset`` or ``step`` overwrites.
+By default, array observations are borrowed read-only views of the server's
+buffer. Finish reading them before the next ``reset``, ``step`` or ``close``.
+Use ``copy=True`` for owned, writable arrays that you can keep.
 """
 
 import asyncio
@@ -101,6 +100,11 @@ class _Base:
         self._closed = False
 
     @property
+    def borrows_observations(self):
+        """Whether subsequent calls reuse observation arrays."""
+        return not self._copy
+
+    @property
     def spec(self):
         return self._spec
 
@@ -132,12 +136,15 @@ class _Base:
         return args
 
     def _release(self):
+        if self._closed:
+            return
         self._closed = True
         self._sock.close()
+        buffer, self._buffer = self._buffer, None
         try:
-            self._buffer.close()
+            buffer.close()
         except BufferError:
-            pass  # read-only views (copy=False) still reference it
+            pass  # The last outstanding view will release the mapping.
 
 
 class SharedMemoryEnv(_Base, Env):
@@ -270,7 +277,7 @@ class AsyncSharedMemoryEnv(_Base, AsyncEnv):
         return self
 
 
-def connect(target, *, token=None, timeout=2.0, copy=True):
+def connect(target, *, token=None, timeout=2.0, copy=False):
     """Blocking client for ``shm:///path/to/socket``."""
     if timeout <= 0:
         raise ValueError("timeout must be positive")
@@ -278,7 +285,7 @@ def connect(target, *, token=None, timeout=2.0, copy=True):
     return SharedMemoryEnv(handshake, timeout=timeout, copy=copy)
 
 
-async def connect_async(target, *, token=None, timeout=2.0, copy=True):
+async def connect_async(target, *, token=None, timeout=2.0, copy=False):
     """Async client for ``shm:///path/to/socket``."""
     if timeout <= 0:
         raise ValueError("timeout must be positive")

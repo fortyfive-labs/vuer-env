@@ -22,7 +22,9 @@ async def make(target="ws://127.0.0.1:8767", *, token=None, timeout=None, **over
     ``await make("fortyfive/s1-tabletop-mujoco-v0", **overrides)`` builds the env
     in this process (it runs on its own thread). ``await make("ws://host:8767",
     token=...)`` connects to an env server (``timeout`` in seconds, default 2) and
-    returns ``AsyncRobotEnv``. ``await make("shm:///run/vuer-env/sim.sock")``
+    returns ``AsyncRobotEnv``. Shared-memory arrays are borrowed read-only
+    views by default. Use ``copy=True`` to keep a snapshot.
+    ``await make("shm:///run/vuer-env/sim.sock")``
     connects to a shared-memory server on this machine and returns
     ``AsyncSharedMemoryEnv``. All return an ``AsyncEnv``.
     """

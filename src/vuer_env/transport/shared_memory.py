@@ -15,6 +15,7 @@ import ctypes
 import ctypes.util
 import errno
 import fcntl
+import math
 import mmap
 import os
 import socket
@@ -171,7 +172,11 @@ class Layout:
         field = self.fields.get(path)
         if field is not None and observation is None:
             offset, shape, dtype = field
-            view = np.ndarray(shape, dtype, buffer, offset)
+            # frombuffer keeps an exported buffer alive. A raw ndarray can
+            # outlive a closed mmap and leave a dangling data pointer.
+            view = np.frombuffer(
+                buffer, dtype=dtype, count=math.prod(shape), offset=offset
+            ).reshape(shape)
             return view.copy() if copy else view
         if path in self._branches and isinstance(observation, dict):
             return {
