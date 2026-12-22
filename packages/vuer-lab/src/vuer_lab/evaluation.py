@@ -73,6 +73,9 @@ async def run_episode(
         async with asyncio.timeout_at(deadline):
             if policies is None:
                 action = await policy(obs)
+                # An async policy can return without yielding. Let pending
+                # cancellation reach the runner before stepping the simulator.
+                await asyncio.sleep(0)
             else:
                 action = await _joint_action(policies, obs, channels)
 

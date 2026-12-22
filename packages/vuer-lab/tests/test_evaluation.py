@@ -127,3 +127,15 @@ class EvaluationTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(TimeoutError):
             await run_episode(env, policy=late, timeout_s=0.001)
         self.assertEqual(env.actions, [])
+
+    async def test_immediate_policy_yields_to_cancellation_before_step(self):
+        env = Pair()
+
+        async def immediate(obs):
+            return obs
+
+        task = asyncio.create_task(run_episode(env, policy=immediate))
+        asyncio.get_running_loop().call_soon(task.cancel)
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertEqual(env.actions, [])
