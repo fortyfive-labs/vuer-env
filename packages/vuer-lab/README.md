@@ -151,6 +151,73 @@ step using the fixed held-out reset seeds. Publish the checkpoint, per-seed
 evaluation results, and timing alongside the Dash runs. Measure throughput on
 the same runner and workload when using it to check for regressions. [DreamLake CI/CT](https://docs.dreamlake.ai/lakeshore/cict)
 
+## Switch tasks on the same robot
+
+You can ask the same robot to lift a cube or place it in a tray without
+rebuilding the scene. Choose the task in one line. The host decides which
+task providers and verifiers to trust.
+
+```yaml
+task: cube_lift
+```
+
+Install `vuer-lab[tasks]` for YAML. See the [lift](examples/tasks/cube_lift.yaml)
+and [placement](examples/tasks/pick_place.yaml) files. The Python API also
+accepts `{"task": "pick_place"}`.
+
+The following host setup takes a composed simulation and the robot's
+position `JointSpace`. Run it from `packages/vuer-lab`.
+
+```python
+from vuer_lab.robots import joint_positions
+from vuer_lab.tasks import TaskRegistry, cube_lift, pick_place
+from vuer_lab.verifiers import CubeLiftVerifier, PickPlaceVerifier
+
+def make_host(scene, joint_space):
+    tasks = TaskRegistry()
+    tasks.register("cube_lift", cube_lift())
+    tasks.register("pick_place", pick_place())
+    return tasks.make(
+        "examples/tasks/cube_lift.yaml",
+        scene=scene,
+        robot=joint_positions(joint_space),
+        verifiers={
+            "cube_lift": CubeLiftVerifier(rise_m=0.15, hold_s=0.25),
+            "pick_place": PickPlaceVerifier(),
+        },
+    )
+```
+
+Call `host.select_task("examples/tasks/pick_place.yaml")` between episodes,
+then `host.reset(seed=42)`. The same host, robot spaces and scene stay open.
+Close the host when done. It owns the scene.
+
+| Component | Contract |
+|---|---|
+| Scene | Exposes `config` (`SceneCfg`), `entities` and `robot`, plus the manager's reset, step and close methods. |
+| Robot | `joint_positions` reads `scene.robot.joint_positions` and sends targets to `set_joint_positions`. A policy reads `obs["actor"]["qpos"]`. |
+| Task | A provider declares required entities and builds commands, reset events, public rewards and stopping rules. The example tasks set `host.commands["instruction"]`. An optional `max_steps` can shorten the scene's episode limit. |
+| Verifier | The host checks the raw scene after each control step. It stores the result in `host.verified`. The verdict stays out of observations, rewards and `info`. |
+
+**Lift.** The cube must rise 15 cm above its reset height and stay there for
+0.25 simulated seconds. The host reads `cube.position_m`. Timing starts on
+the first qualifying sample. A drop restarts the interval. Once verified,
+the result stays true until reset.
+
+**Placement.** The host checks `cube.grasped` and `tray.supports(cube)`.
+It requires a grasp followed by a release with support from the tray.
+The host checks the scene's entities and verifier inputs before building a
+task and again before reset. A missing tray stops placement before simulation.
+
+**Installed providers.** A trusted package can publish a `TaskProvider`
+object in the `vuer_lab.tasks` entry point group. Call
+`tasks.load_installed("my_task")` in host code to register that provider,
+and supply its verifier. Loading an entry point executes installed Python.
+YAML selects one registered ID. It cannot name modules or change the
+requirements. This in-process example assumes trusted code. Each host copies
+the supplied verifiers. Run untrusted policies behind a separate process
+boundary.
+
 ## Run one episode from Python
 
 Use [examples/rollout.py](examples/rollout.py) with a Vuer Lab checkpoint and a

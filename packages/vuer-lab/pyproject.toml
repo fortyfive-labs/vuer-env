@@ -23,6 +23,7 @@ Documentation = "https://vuer-env.dreamlake.ai/"
 Repository = "https://github.com/fortyfive-labs/vuer-env/tree/main/packages/vuer-lab"
 
 [project.optional-dependencies]
+tasks = ["PyYAML>=6,<7"]
 dash = ["dreamlake>=0.46.2,<1"]
 
 [project.scripts]
