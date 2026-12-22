@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "example-yam-table"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = ["vuer-env==0.1.4", "vuer-yam-lift==0.2.0"]
+
+[project.entry-points."vuer_env.envs"]
+example_yam_table = "example_yam_table.backends.mujoco:register_tasks"
