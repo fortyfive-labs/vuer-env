@@ -14,6 +14,7 @@ import numpy as np
 import torch
 
 from vuer_env import make, registry
+from vuer_env.vector import SyncVecEnv, VecEnv, list_vec, make_vec, tree_map
 
 from .algorithms import PPO
 from .config import Training, configured, is_remote, is_shared_memory
@@ -46,23 +47,65 @@ def open_env(target):
     return provider
 
 
+def open_envs(target, num_envs: int, stack: ExitStack) -> VecEnv:
+    """Open ``num_envs`` environments of ``target`` as one ``VecEnv``.
+
+    A target registered as a native ``VecEnv`` (``vuer_env.register_vec``), such
+    as a GPU simulator that batches its environments, steps them all in one
+    call. Any other target opens one environment per index, stepped in turn.
+    ``stack`` closes them.
+    """
+    if not (is_remote(target) or is_shared_memory(target)) and target in list_vec():
+        envs = make_vec(target, num_envs, array_api="numpy")
+        stack.callback(envs.close)
+        if getattr(envs.spec, "backend", None) != "sim":
+            raise ValueError("vuer-lab requires a simulation environment")
+        return envs
+    singles = []
+    for _ in range(num_envs):
+        env = open_env(target)
+        stack.callback(env.close)
+        singles.append(env)
+    first = singles[0]
+    if any(
+        env.action_space != first.action_space
+        or env.observation_space != first.observation_space
+        for env in singles[1:]
+    ):
+        raise ValueError("All training environments must use the same spaces")
+    # The stack closes the environments; the VecEnv only steps them.
+    return SyncVecEnv([lambda env=env: env for env in singles], array_api="numpy")
+
+
+def _rows(tree, count):
+    return [tree_map(lambda leaf, i=i: leaf[i], tree) for i in range(count)]
+
+
+def _stack(rows):
+    return tree_map(lambda *leaves: np.stack([np.asarray(leaf) for leaf in leaves]), *rows)
+
+
 class OnPolicyRunner:
     def __init__(
-        self, config: Training, environments, policy, algorithm: OnPolicyAlgorithm
+        self, config: Training, environments: VecEnv, policy, algorithm: OnPolicyAlgorithm
     ):
+        if not isinstance(environments, VecEnv):  # a list of single environments
+            environments = SyncVecEnv(
+                [lambda env=env: env for env in environments], array_api="numpy"
+            )
         self.cfg = config
         self.envs = environments
+        self.num_envs = environments.num_envs
         self.policy = policy
         self.algorithm = algorithm
         self.env_steps = 0
-        self.observations = [
-            env.reset(seed=config.seed + i)[0] for i, env in enumerate(environments)
-        ]
-        self.returns = np.zeros(len(environments), dtype=np.float64)
-        self.lengths = np.zeros(len(environments), dtype=np.int64)
+        # Environment i starts from seed + i.
+        self.observations, _ = environments.reset(seed=config.seed)
+        self.returns = np.zeros(self.num_envs, dtype=np.float64)
+        self.lengths = np.zeros(self.num_envs, dtype=np.int64)
         self.episodes = deque(maxlen=100)
-        self.observation_space = environments[0].observation_space
-        self.action_space = environments[0].action_space
+        self.observation_space = environments.single_observation_space
+        self.action_space = environments.single_action_space
 
     def _tensor(self, values, dtype=None):
         return torch.as_tensor(values, dtype=dtype, device=self.cfg.device)
@@ -71,7 +114,7 @@ class OnPolicyRunner:
         actor, critic = zip(
             *(
                 observation_groups(self.observation_space, item)
-                for item in observations
+                for item in _rows(observations, self.num_envs)
             ),
             strict=True,
         )
@@ -92,32 +135,31 @@ class OnPolicyRunner:
             distribution = self.policy.distribution_from_parameters(parameters)
             actions = distribution.sample()
             values = self.policy.value(critic_obs)
-            next_actor, next_critic, rewards, terminated, truncated = [], [], [], [], []
-            for i, (env, action) in enumerate(
-                zip(self.envs, actions.cpu().numpy(), strict=True)
-            ):
-                observation, reward, done, timeout, _ = env.step(
+            env_actions = _stack(
+                [
                     action_to_env(self.action_space, action)
-                )
-                actor_obs_next, critic_obs_next = observation_groups(
-                    self.observation_space, observation
-                )
-                next_actor.append(actor_obs_next)
-                next_critic.append(critic_obs_next)
-                rewards.append(reward)
-                terminated.append(done)
-                truncated.append(timeout)
-                self.returns[i] += reward
-                self.lengths[i] += 1
-                if done or timeout:
-                    self.episodes.append((self.returns[i], self.lengths[i]))
-                    self.returns[i] = 0
-                    self.lengths[i] = 0
-                    observation, _ = env.reset()
-                self.observations[i] = observation
-            _, normal_next_critic = self.policy.observations(
-                self._tensor(np.stack(next_actor)), self._tensor(np.stack(next_critic))
+                    for action in actions.cpu().numpy()
+                ]
             )
+            observations, rewards, terminated, truncated, info = self.envs.step(
+                env_actions
+            )
+            # The VecEnv resets finished environments in the same step; the value
+            # target uses the last observation of the finished episode.
+            next_actor, next_critic = self._observations(
+                info.get("final_obs", observations)
+            )
+            rewards = np.asarray(rewards, dtype=np.float32)
+            terminated = np.asarray(terminated, dtype=bool)
+            truncated = np.asarray(truncated, dtype=bool)
+            self.returns += rewards
+            self.lengths += 1
+            for i in np.flatnonzero(terminated | truncated):
+                self.episodes.append((self.returns[i], self.lengths[i]))
+                self.returns[i] = 0
+                self.lengths[i] = 0
+            self.observations = observations
+            _, normal_next_critic = self.policy.observations(next_actor, next_critic)
             batches.append(
                 (
                     actor_obs,
@@ -132,7 +174,7 @@ class OnPolicyRunner:
                     self._tensor(truncated, torch.bool),
                 )
             )
-        self.env_steps += len(self.envs) * self.cfg.rollout_steps
+        self.env_steps += self.num_envs * self.cfg.rollout_steps
         rollout = Rollout(*(torch.stack(field) for field in zip(*batches, strict=True)))
         return rollout, torch.cat(raw_actor), torch.cat(raw_critic)
 
@@ -168,7 +210,7 @@ class OnPolicyRunner:
             elapsed_seconds=now - started,
             iteration_seconds=iteration_seconds,
             env_steps_per_second=self.cfg.rollout_steps
-            * len(self.envs)
+            * self.num_envs
             / iteration_seconds,
         )
 
@@ -204,21 +246,9 @@ def train(cfg: Training, *, algorithm_factory=PPO) -> Path:
         if run is not None:
             start_run(run, cfg, algorithm_factory.__name__)
         with ExitStack() as stack:
-            envs = []
-            for _ in range(cfg.num_envs):
-                env = open_env(cfg.target)
-                stack.callback(env.close)
-                envs.append(env)
-            action_space, observation_space = (
-                envs[0].action_space,
-                envs[0].observation_space,
-            )
-            if any(
-                env.action_space != action_space
-                or env.observation_space != observation_space
-                for env in envs[1:]
-            ):
-                raise ValueError("All training environments must use the same spaces")
+            envs = open_envs(cfg.target, cfg.num_envs, stack)
+            action_space = envs.single_action_space
+            observation_space = envs.single_observation_space
             torch.manual_seed(cfg.seed)
             policy = ActorCritic(observation_space, action_space, cfg).to(cfg.device)
             if run is not None:
@@ -226,8 +256,8 @@ def train(cfg: Training, *, algorithm_factory=PPO) -> Path:
                     actor_features=policy.actor[0].in_features,
                     critic_features=policy.critic[0].in_features,
                     action_features=policy.action_dim,
-                    policy_rate_hz=envs[0].spec.rate_hz
-                    if envs[0].spec is not None
+                    policy_rate_hz=envs.spec.rate_hz
+                    if envs.spec is not None
                     else None,
                 )
             runner = OnPolicyRunner(cfg, envs, policy, algorithm_factory(policy, cfg))
