@@ -23,3 +23,7 @@ task_id, _ = register_bundle(Path("./cartpole"), "balance")
 rollout = run_path("packages/vuer-lab/examples/rollout.py")["rollout"]
 print(rollout(task_id, "path/to/policy.pt", seed=7, device="cpu"))
 ```
+
+## Depth cameras
+
+[Choose a depth measurement and encoding](depth-camera.md) for live observations, recording and replay.
