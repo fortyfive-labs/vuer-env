@@ -45,8 +45,13 @@ async def run_six_cycles(env, policies, initial, timeout_s):
         due = [arm for arm, (period, phase) in schedule.items()
                if cycle % period == phase]
         if due:
-            calls = [policies[arm](deepcopy(obs[arm])) for arm in due]
-            replies = await asyncio.wait_for(asyncio.gather(*calls), timeout_s)
+            calls = [asyncio.ensure_future(policies[arm](deepcopy(obs[arm]))) for arm in due]
+            try:
+                replies = await asyncio.wait_for(asyncio.gather(*calls), timeout_s)
+            finally:
+                for call in calls:
+                    call.cancel()  # If one policy fails, stop the other.
+                await asyncio.gather(*calls, return_exceptions=True)
             targets.update(zip(due, deepcopy(replies)))
         if not env.action_space.contains(targets):
             raise ValueError("Invalid joint action")
@@ -69,5 +74,7 @@ When both policies are due, give them observations from the same pre-step state.
 A mobile base and an arm can publish targets on their own clocks. A host can sample the newest eligible target for each channel at a fixed world boundary without waiting for both publishers.
 
 To use this pattern, define the initial target, the first cycle a command can apply, and how old its source observation can be. Reject out-of-order commands and replies from a previous episode. If a target expires, use a configured fallback or stop before the next step. A handoff that needs a simultaneous release and grasp should require both fresh commands at the same boundary.
+
+Vuer Lab's [`ScheduledWorld`](https://github.com/fortyfive-labs/vuer-env/tree/main/packages/vuer-lab#schedule-independent-robots-in-one-simulation) implements this pattern for absolute position targets. It accepts each reply only in the cycle that requested it and supports fallbacks and synchronized commands.
 
 These are simulation loop patterns. The host is responsible for scheduling, expiry and logging. A [remote connection](simulation.md) carries the joint action in the same way as a local call.
