@@ -2,14 +2,14 @@
 
 from collections.abc import Mapping
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import combinations
 from math import gcd
 from types import MappingProxyType
 from typing import Any
 
 import numpy as np
-from vuer_env.spaces import Box, JointSpace
+from vuer_env.spaces import Box, JointSpace, from_wire
 
 
 def _valid_target(space, value):
@@ -49,10 +49,14 @@ class Request:
 
 @dataclass(frozen=True)
 class Tick:
+    """The result of one world step. Reward and info are for the host's scoring."""
+
     cycle: int
     status: dict[str, str]
     terminated: bool
     truncated: bool
+    reward: Any = 0.0
+    info: Mapping[str, Any] = field(default_factory=dict)
 
 
 class MissedDeadline(TimeoutError):
@@ -193,8 +197,12 @@ class ScheduledWorld:
             status[key] = "missed_deadline"
         if not self._env.action_space.contains(targets):
             raise ValueError("Invalid combined targets")
-        obs, _, terminated, truncated, _ = self._env.step(deepcopy(targets))
-        tick = Tick(self.cycle, status, bool(terminated), bool(truncated))
+        # Local environments receive the same arrays that a remote server builds.
+        action = from_wire(deepcopy(targets), self._env.action_space)
+        obs, reward, terminated, truncated, info = self._env.step(action)
+        tick = Tick(
+            self.cycle, status, bool(terminated), bool(truncated), reward, deepcopy(info)
+        )
         self._held = targets
         self._cycle += 1
         if not (terminated or truncated):

@@ -73,6 +73,35 @@ class SchedulingTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             world.step()
 
+    def test_tick_reports_the_reward_and_info_of_its_step(self):
+        class Scored(Arms):
+            info = {}
+
+            def step(self, action):
+                obs, _, terminated, truncated, _ = super().step(action)
+                self.info["success"] = truncated  # The simulator reuses its dict.
+                return obs, len(self.log) / 2, terminated, truncated, self.info
+
+        world = make(Scored(limit=2), right=Schedule(2))
+        world.reset()
+        for request in world.due.values():
+            world.submit(request, [1.0])
+        first, second = world.step(), world.step()
+        self.assertEqual((first.reward, second.reward), (0.5, 1.0))
+        self.assertEqual((first.info, second.info), ({"success": False}, {"success": True}))
+
+    def test_listed_targets_reach_the_simulator_as_arrays(self):
+        class Doubling(Arms):
+            def step(self, action):
+                return super().step({key: value * 2 for key, value in action.items()})
+
+        env = Doubling()
+        world = make(env)
+        world.reset()
+        world.submit(world.due["left"], [3])
+        world.step()
+        self.assertEqual(env.log, [(6.0, -4.0)])
+
     def test_independent_channels_in_one_world(self):
         env = Arms()
         world = make(env, right=Schedule(2), fallback_actions={"right": [-3.0]})

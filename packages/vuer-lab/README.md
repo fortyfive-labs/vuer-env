@@ -390,6 +390,10 @@ arrive. Each handle belongs to one cycle of one episode. Only the first valid
 reply is accepted. The host chooses the cutoff and calls `step()` even if
 some workers are still busy. Stop on `tick.terminated` or `tick.truncated`.
 
+`tick.reward` and `tick.info` hold the simulator's results for that step. Read
+`tick.info.get("success")` to score an episode. Keep both on the host. A
+`Request` never includes them.
+
 **Missing commands.** Without a configured fallback, a missing target raises
 `MissedDeadline` before the simulation advances. Reset to start another
 episode. An explicit fallback replaces the missed target until the next
