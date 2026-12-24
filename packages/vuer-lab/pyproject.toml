@@ -24,7 +24,6 @@ Repository = "https://github.com/fortyfive-labs/vuer-env/tree/main/packages/vuer
 
 [project.optional-dependencies]
 dash = ["dreamlake>=0.46.2,<1"]
-pick-place = ["mujoco>=3.11,<4", "PyYAML>=6,<7"]
 
 [project.scripts]
 vuer-lab = "vuer_lab.cli:main"

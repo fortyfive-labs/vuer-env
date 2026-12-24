@@ -69,20 +69,6 @@ def main(argv=None):
     )
     train_parser.add_argument("--output", help="override the output directory")
     train_parser.add_argument("config", type=Path)
-    record = commands.add_parser("record", help="record YAM demonstrations")
-    record.add_argument("config", type=Path)
-    record.add_argument("--source", choices=["expert"], default="expert")
-    replay = commands.add_parser("replay", help="inspect a recorded YAM episode")
-    replay.add_argument("config", type=Path)
-    replay.add_argument("--episode", required=True)
-    replay.add_argument(
-        "--mode", choices=["playback", "resimulate"], default="playback"
-    )
-    replay.add_argument("--add", choices=["box"])
-    evaluate_parser = commands.add_parser("evaluate", help="compare YAM policies")
-    evaluate_parser.add_argument("config", type=Path)
-    evaluate_parser.add_argument("--compare", choices=["expert"], default="expert")
-    evaluate_parser.add_argument("--split", choices=["test"], default="test")
     sweep_parser = commands.add_parser(
         "sweep", help="generate a Cartesian sweep as JSONL"
     )
@@ -146,22 +132,6 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
-        if args.command in ("record", "replay", "evaluate") or (
-            args.command == "train" and args.config.suffix.lower() in (".yaml", ".yml")
-        ):
-            if args.task or args.bundle:
-                raise ValueError(
-                    "Specify the task and bundle in the pick-place YAML files"
-                )
-            try:
-                from .imitation import run
-            except ModuleNotFoundError as error:
-                raise ValueError(
-                    "Install vuer-lab[pick-place] for the YAM example"
-                ) from error
-            print(json.dumps(run(args), indent=2))
-            return
-
         target, bundle_ref = None, ""
         if args.task and not args.bundle:
             raise ValueError("--task requires --bundle")

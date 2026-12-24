@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -12,14 +13,13 @@ from shutil import copyfile
 
 import numpy as np
 
-from vuer_lab.cli import main
-
-EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+EXAMPLE = Path(__file__).resolve().parent
+sys.path.insert(0, str(EXAMPLE))
 ASSETS = os.environ.get("VUER_YAM_BUNDLE")
 
 
 @unittest.skipUnless(
-    find_spec("mujoco") and find_spec("yaml"), "install vuer-lab[pick-place]"
+    find_spec("mujoco") and find_spec("yaml"), "install requirements.txt"
 )
 class ImitationTests(unittest.TestCase):
     def setUp(self):
@@ -27,17 +27,19 @@ class ImitationTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.cfg = self.root / "yam-pick-place.yaml"
-        copyfile(EXAMPLES / self.cfg.name, self.cfg)
-        copyfile(EXAMPLES / "host-pick-place.yaml", self.root / "host-pick-place.yaml")
+        copyfile(EXAMPLE / self.cfg.name, self.cfg)
+        copyfile(EXAMPLE / "host-pick-place.yaml", self.root / "host-pick-place.yaml")
 
     def cli(self, command, *args):
+        from run import main
+
         output = io.StringIO()
         with redirect_stdout(output):
             main([command, str(self.cfg), *args])
         return json.loads(output.getvalue())
 
     def test_split_and_replay_guards(self):
-        from vuer_lab.imitation import load_config
+        from imitation import load_config
 
         root, dataset, train, test = load_config(self.cfg)
         self.assertEqual(root, self.root / "yam")
@@ -52,8 +54,8 @@ class ImitationTests(unittest.TestCase):
             load_config(self.cfg)
 
     def test_supervised_model_depends_on_recorded_targets(self):
-        from vuer_lab.imitation import fit
-        from vuer_lab.yam import HORIZON
+        from imitation import fit
+        from yam import HORIZON
 
         demos = []
         for x, y in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)]:

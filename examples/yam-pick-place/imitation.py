@@ -7,7 +7,7 @@ import mujoco
 import numpy as np
 import yaml
 
-from .yam import HORIZON, Workcell, score
+from yam import HORIZON, Workcell, score
 
 
 def _settings(path: Path, keys):
