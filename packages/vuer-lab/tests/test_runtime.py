@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
@@ -114,15 +115,17 @@ class RuntimeTests(unittest.TestCase):
         )
         with (
             tempfile.TemporaryDirectory() as folder,
-            patch("vuer_lab.training.train") as train,
+            patch(
+                "vuer_lab.launcher._run", return_value=(Counter(succeeded=2), 0)
+            ) as run,
         ):
             plan = Path(folder) / "renamed-plan.jsonl"
             plan.write_text("".join(json.dumps(vars(cfg)) + "\n" for cfg in runs))
             main(["launch", str(plan)])
         self.assertEqual(
             [
-                (call.args[0].output, call.args[0].dash_prefix)
-                for call in train.call_args_list
+                (trial.config.output, trial.config.dash_prefix)
+                for trial in run.call_args.args[0]
             ],
             [(cfg.output, cfg.dash_prefix) for cfg in runs],
         )

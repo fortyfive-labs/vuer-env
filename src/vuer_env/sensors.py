@@ -2,6 +2,9 @@
 
 from dataclasses import dataclass
 from math import isfinite
+from typing import Literal
+
+DepthMode = Literal["axial_z", "ray_range"]
 
 
 @dataclass(frozen=True)
@@ -69,6 +72,11 @@ class CameraCalibration:
     rotation_vector_rad: tuple[float, float, float]
     translation_m: tuple[float, float, float]
     vignette: EllipticalVignette | None = None
+    depth_mode: DepthMode = "axial_z"
+
+    def __post_init__(self) -> None:
+        if self.depth_mode not in ("axial_z", "ray_range"):
+            raise ValueError("Expected axial_z or ray_range")
 
     def fit_parameters(self) -> dict[str, float | list[float]]:
         """Return lens and pose values in the fitting interchange format."""
@@ -94,3 +102,37 @@ class SensorSuite:
             if camera.name == name:
                 return camera
         raise KeyError(name)
+
+    def depth(self, name: str, metres, *, source: DepthMode, valid=None, ray_z=None):
+        """Return owned float32 metres and a boolean validity mask for one camera.
+
+        Supply the calibrated forward component of each unit optical ray for
+        conversion. Only forward rays can be converted. Invalid values become
+        zero and are always marked false, including on the same-mode path.
+        """
+        import numpy as np
+
+        camera = self[name]
+        if source not in ("axial_z", "ray_range"):
+            raise ValueError("Unknown source depth mode")
+        shape = (camera.intrinsics.height, camera.intrinsics.width)
+        values = np.array(metres, dtype=np.float32, copy=True)
+        if values.shape != shape:
+            raise ValueError("Expected one depth value per calibrated pixel")
+        mask = np.isfinite(values) & (values > 0)
+        if valid is not None:
+            flags = np.asarray(valid)
+            if flags.shape != shape or flags.dtype not in (np.bool_, np.uint8):
+                raise ValueError("Expected a boolean or uint8 mask matching depth")
+            mask &= flags != 0
+        if source != camera.depth_mode:
+            z = np.asarray(ray_z, dtype=np.float32)
+            if z.shape != shape:
+                raise ValueError("Conversion requires a calibrated ray_z raster")
+            mask &= np.isfinite(z) & (z > 0) & (z <= 1)
+            convert = np.multiply if source == "ray_range" else np.divide
+            with np.errstate(over="ignore", under="ignore"):
+                convert(values, z, out=values, where=mask)
+            mask &= np.isfinite(values) & (values > 0)
+        values[~mask] = 0
+        return values, mask
