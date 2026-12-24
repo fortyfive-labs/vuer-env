@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from .config import DEFAULT_EPISODE_STEPS, configured, launch_config, sweep
@@ -46,6 +47,13 @@ def read_object(path):
     return values
 
 
+def positive(value):
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return number
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="vuer-lab", description=__doc__)
     parser.add_argument(
@@ -69,8 +77,24 @@ def main(argv=None):
     sweep_parser.add_argument(
         "--run", action="store_true", help="train each generated run locally"
     )
+    sweep_parser.add_argument(
+        "--jobs", type=positive, default=1, help="trials to run at once with --run"
+    )
     launch = commands.add_parser("launch", help="execute a saved, resolved sweep plan")
     launch.add_argument("plan", type=Path)
+    launch.add_argument(
+        "--jobs", type=positive, default=1, help="trials to run at once"
+    )
+    launch.add_argument(
+        "--results",
+        type=Path,
+        help="record of trial outcomes (default: PLAN.results.jsonl beside the plan)",
+    )
+    launch.add_argument(
+        "--rerun-failed",
+        action="store_true",
+        help="run only the trials whose latest recorded outcome is not a success",
+    )
     play = commands.add_parser("play", help="evaluate a saved policy")
     play.add_argument("checkpoint", type=Path)
     play.add_argument("--target", help="override the target saved in params.json")
@@ -174,15 +198,24 @@ def main(argv=None):
                 training_values(args.config), read_object(args.axes), source=args.config
             )
             if args.run:
-                from .training import train
+                from . import launcher
 
-                for cfg in plan:
-                    print(train(cfg))
+                runs = list(plan)
+                code = launcher.launch(
+                    launcher.save_plan(runs),
+                    [vars(cfg) for cfg in runs],
+                    runs,
+                    jobs=args.jobs,
+                    bundle=args.bundle,
+                    task=args.task,
+                )
+                if code:
+                    sys.exit(code)
             else:
                 for cfg in plan:
                     print(json.dumps(vars(cfg)))
         elif args.command == "launch":
-            from .training import train
+            from . import launcher
 
             records = [
                 json.loads(line)
@@ -208,8 +241,18 @@ def main(argv=None):
                 raise ValueError(
                     f"Plan bundle_ref must match the downloaded task {bundle_ref!r}"
                 )
-            for cfg in runs:
-                print(train(cfg))
+            code = launcher.launch(
+                args.plan,
+                records,
+                runs,
+                results=args.results,
+                jobs=args.jobs,
+                rerun_failed=args.rerun_failed,
+                bundle=args.bundle,
+                task=args.task,
+            )
+            if code:
+                sys.exit(code)
         else:
             evaluation_target = (
                 args.target
