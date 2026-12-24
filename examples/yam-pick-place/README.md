@@ -64,6 +64,34 @@ episode succeeded. The lift needs a 15 cm rise held for 0.25 simulated seconds.
 With the gripper pointing straight down, this arm reaches a rise of about 18 cm
 at most, so the scripted lift tilts it slightly.
 
+## Teach one network both tasks
+
+`learn_tasks.py` trains a Vuer Lab policy on both tasks and switches between
+them on one host. Training takes about a minute on a desktop CPU with 16 free cores.
+
+```sh
+python examples/yam-pick-place/learn_tasks.py train yam-demo/yam policy.pt
+python examples/yam-pick-place/learn_tasks.py evaluate yam-demo/yam policy.pt
+python examples/yam-pick-place/learn_tasks.py switch yam-demo/yam policy.pt
+```
+
+**What the policy sees.** Joint positions alone do not show where the cube is or
+which task is selected. The example adds the cube position, a task flag and the
+episode progress to the robot's observations. These come from simulator state.
+There is no camera input.
+
+**How it learns.** The network first copies the scripted expert. That policy
+carries the cube to the tray and then never opens the gripper, because in the
+demonstrations a closed gripper almost always stays closed. In each correction
+round the policy drives the arm, and the expert supplies the right target for
+every state it reaches (DAgger). Placement works only after these rounds.
+
+**Results.** Three networks were trained from different seeds and tested on 200,
+100 and 100 cube positions outside the training set. Each completed every lift
+and every placement. The cube always starts within 3.5 cm of the same point.
+The policy fails if the progress input is frozen. Treat this as a check of the
+task pipeline, not as a robust controller.
+
 ## Tests
 
 To run the physics test from the repository root, set `VUER_YAM_BUNDLE` to the
