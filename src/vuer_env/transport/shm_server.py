@@ -6,8 +6,8 @@ The operations, arguments, replies and errors are those of the WebSocket
 service (:mod:`vuer_env.transport.server`). Only the transport differs: a Unix
 socket that only its owner can open, and a sealed shared-memory buffer for the
 observation arrays (:mod:`vuer_env.transport.shared_memory`). Share only the
-socket's directory with the policy's container. ``VUER_ENV_TOKEN`` is optional
-here; when set, clients must present it.
+socket's directory with the policy's container. To require a token, set
+``VUER_ENV_TOKEN`` or ``DL_ENV_TOKEN``.
 """
 
 import argparse
@@ -20,6 +20,7 @@ import socket
 import stat
 
 from .. import registry
+from ..core._factory import _env_setting
 from ..protocol import VERSION, ProtocolError, plain
 from ._ops import arguments, dispatch
 from .shared_memory import (
@@ -205,13 +206,13 @@ async def _session(connection, env_id, token, max_clients, admitted):
 
 
 def run_service(env_id, socket_path, *, max_clients=1):
-    """Serve ``env_id`` on ``socket_path`` until interrupted; ``VUER_ENV_TOKEN`` is optional."""
+    """Serve ``env_id`` on ``socket_path`` until interrupted."""
 
     async def run():
         async with serve_shared_memory(
             env_id,
             socket_path,
-            token=os.environ.get("VUER_ENV_TOKEN") or None,
+            token=_env_setting("TOKEN"),
             max_clients=max_clients,
         ):
             await asyncio.Future()

@@ -26,6 +26,16 @@ class PPO:
         self.cfg = config
         self.optimizer = torch.optim.Adam(policy.parameters(), lr=config.learning_rate)
 
+    def state_dict(self) -> dict:
+        return {"optimizer": self.optimizer.state_dict()}
+
+    def load_state_dict(self, state: dict) -> None:
+        if "optimizer" not in state:
+            raise ValueError("missing PPO optimizer state")
+        self.optimizer.load_state_dict(state["optimizer"])
+        if any(p not in self.optimizer.state for p in self.policy.parameters()):
+            raise ValueError("PPO optimizer state does not cover every parameter")
+
     def update(self, rollout: Rollout) -> dict[str, float]:
         cfg = self.cfg
         advantages, returns = generalized_advantage(rollout, cfg.gamma, cfg.gae_lambda)

@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING as _TYPE_CHECKING
 
 from ._exports import resolve as _resolve
 from .core._factory import (
+    _connection_defaults,
     _local_options,
     _remote_options,
     _shared_memory_options,
@@ -16,7 +17,7 @@ if _TYPE_CHECKING:
     from .control_client import ControlSession as ControlSession
 
 
-async def make(target="ws://127.0.0.1:8767", *, token=None, timeout=None, **overrides):
+async def make(target=None, *, token=None, timeout=None, **overrides):
     """Make an async env: local by registry id, or remote by ``ws://``/``wss://`` URL.
 
     ``await make("fortyfive/s1-tabletop-mujoco-v0", **overrides)`` builds the env
@@ -27,7 +28,11 @@ async def make(target="ws://127.0.0.1:8767", *, token=None, timeout=None, **over
     ``await make("shm:///run/vuer-env/sim.sock")``
     connects to a shared-memory server on this machine and returns
     ``AsyncSharedMemoryEnv``. All return an ``AsyncEnv``.
+
+    Omit the target to use VUER_ENV_URI or VUER_ENV_KEY (DL_ENV_ aliases
+    accepted). Only the configured URI inherits the environment token.
     """
+    target, token = _connection_defaults(target, token)
     if is_shared_memory(target):
         options = _shared_memory_options(target, token, timeout, overrides)
         from .transport.shm_client import connect_async
