@@ -4,6 +4,7 @@ import json
 import os
 from collections import deque
 from contextlib import ExitStack, nullcontext
+from copy import copy
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
@@ -15,14 +16,31 @@ import torch
 from vuer_env import make, registry
 
 from .algorithms import PPO
-from .config import Training, configured, is_remote, is_shared_memory
-from .dash import open_run, start_run
+from .config import (
+    Training,
+    configured,
+    episode_seeds,
+    first_eval_seed,
+    is_remote,
+    is_shared_memory,
+)
+from .dash import log_episodes, open_run, start_run
 from .policy import ActorCritic, action_to_env, observation_groups, space_signature
+from .resume import (
+    check_settings,
+    load_checkpoint,
+    reset_seed,
+    restore,
+    training_state,
+)
 from .rollout import Rollout
 
 
 class OnPolicyAlgorithm(Protocol):
-    """Optimize one complete rollout and return scalar training diagnostics."""
+    """Optimize one complete rollout and return scalar training diagnostics.
+
+    An algorithm that also has ``state_dict`` and ``load_state_dict`` can be resumed.
+    Its state must load with ``torch.load(weights_only=True)``."""
 
     def update(self, rollout: Rollout) -> dict[str, float]: ...
 
@@ -144,9 +162,8 @@ class OnPolicyRunner:
         rollout = Rollout(*(torch.stack(field) for field in zip(*batches, strict=True)))
         return rollout, torch.cat(raw_actor), torch.cat(raw_critic)
 
-    def learn(self, run=None, save=None):
+    def learn(self, run=None, save=None, *, update=0):
         started = perf_counter()
-        update = 0
         while self.env_steps < self.cfg.total_steps:
             batch_start = perf_counter()
             rollout, actor, critic = self.collect()
@@ -181,7 +198,9 @@ class OnPolicyRunner:
         )
 
 
-def save_policy(path, policy, cfg, action_space, observation_space, global_step):
+def save_policy(
+    path, policy, cfg, action_space, observation_space, global_step, training=None
+):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
     torch.save(
@@ -193,6 +212,7 @@ def save_policy(path, policy, cfg, action_space, observation_space, global_step)
             "observation_space": space_signature(observation_space),
             "hidden_dims": list(cfg.hidden_dims),
             "normalize_observations": cfg.normalize_observations,
+            **({} if training is None else {"training": training}),
         },
         temporary,
     )
@@ -201,6 +221,10 @@ def save_policy(path, policy, cfg, action_space, observation_space, global_step)
 
 def train(cfg: Training, *, algorithm_factory=PPO) -> Path:
     cfg = configured(vars(cfg))
+    cfg.parent, resumed = None, None
+    if cfg.resume:
+        resumed, cfg.parent = load_checkpoint(cfg.resume)
+        check_settings(resumed, cfg)
     run_dir = Path(cfg.output)
     run_dir.mkdir(parents=True, exist_ok=False)
     (run_dir / "params.json").write_text(json.dumps(vars(cfg), indent=2) + "\n")
@@ -238,16 +262,30 @@ def train(cfg: Training, *, algorithm_factory=PPO) -> Path:
                     if envs[0].spec is not None
                     else None,
                 )
-            runner = OnPolicyRunner(cfg, envs, policy, algorithm_factory(policy, cfg))
+            runner_cfg = copy(cfg)  # Its seed only picks the first resets.
+            if resumed is not None:
+                runner_cfg.seed = reset_seed(cfg, resumed["global_step"])
+            runner = OnPolicyRunner(
+                runner_cfg, envs, policy, algorithm_factory(policy, cfg)
+            )
+            updates = 0 if resumed is None else restore(resumed, runner)
 
             def save_periodic(update, step):
-                if cfg.checkpoint_interval and update % cfg.checkpoint_interval == 0:
-                    path = run_dir / "checkpoints" / f"step-{step}.pt"
+                if not cfg.checkpoint_interval:
+                    return
+                periodic = update % cfg.checkpoint_interval == 0
+                values = (policy, cfg, action_space, observation_space, step)
+                path = run_dir / "checkpoints" / f"step-{step}.pt"
+                if periodic:
+                    save_policy(path, *values)
+                if periodic or step >= cfg.total_steps:
                     save_policy(
-                        path, policy, cfg, action_space, observation_space, step
+                        path.with_suffix(".train.pt"),
+                        *values,
+                        training=training_state(runner, cfg, update),
                     )
 
-            global_step = runner.learn(run, save=save_periodic)
+            global_step = runner.learn(run, save=save_periodic, update=updates)
             checkpoint = run_dir / "policy.pt"
             save_policy(
                 checkpoint, policy, cfg, action_space, observation_space, global_step
@@ -259,17 +297,12 @@ def train(cfg: Training, *, algorithm_factory=PPO) -> Path:
             run.files("checkpoints").upload(
                 str(upload), to=checkpoint.name, tags=["policy"]
             )
+        report = {}
         if cfg.eval_steps:
-            seed = (
-                cfg.eval_seed
-                if cfg.eval_seed is not None
-                else (cfg.seed + cfg.num_envs) % 2**32
-            )
+            seed = first_eval_seed(cfg)
             summary = evaluate(cfg.target, checkpoint, seed=seed, steps=cfg.eval_steps)
             summary["seed"] = seed
-            (run_dir / "evaluation.json").write_text(
-                json.dumps(summary, indent=2) + "\n"
-            )
+            report.update(summary)
             if run is not None:
                 run.metrics("eval").log(
                     global_step=global_step,
@@ -277,7 +310,21 @@ def train(cfg: Training, *, algorithm_factory=PPO) -> Path:
                     episodes=summary["episodes"],
                     steps=summary["steps"],
                 )
-                run.files("reports").save_json(summary, to="evaluation.json")
+        if seeds := episode_seeds(cfg):
+            from .episodes import evaluate_checkpoint
+
+            episodes = evaluate_checkpoint(
+                cfg.target, checkpoint, seeds, max_steps=cfg.eval_max_episode_steps
+            )
+            report.update(episodes)
+            if run is not None:
+                log_episodes(run, cfg, episodes["summary"], global_step)
+        if report:
+            (run_dir / "evaluation.json").write_text(
+                json.dumps(report, indent=2) + "\n"
+            )
+            if run is not None:
+                run.files("reports").save_json(report, to="evaluation.json")
         if run is not None:
             run.logs.info("Vuer Lab training completed")
     return checkpoint

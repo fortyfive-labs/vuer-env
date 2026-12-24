@@ -1,0 +1,81 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_TORCH_BACKEND: cpu
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest Python each package allows (vuer-env 3.10, vuer-lab 3.11)
+        # and 3.13. On 3.14 the params-proto sweeps in vuer-lab fail.
+        include:
+          - python: "3.10"
+            install: -e .
+            suites: tests
+          - python: "3.11"
+            install: -e . -e packages/vuer-lab
+            suites: tests packages/vuer-lab/tests
+          - python: "3.13"
+            install: -e . -e packages/vuer-lab
+            suites: tests packages/vuer-lab/tests
+    name: Python ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - run: uv venv --python ${{ matrix.python }}
+      - run: uv pip install ${{ matrix.install }} pytest
+      - run: .venv/bin/python -m pytest -q ${{ matrix.suites }}
+
+  wheels:
+    name: Wheels
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - run: uv build --wheel --out-dir dist .
+      - run: uv build --wheel --out-dir dist packages/vuer-lab
+      - run: uv venv --python 3.11
+      - run: uv pip install dist/*.whl
+      # -I ignores the checkout, so modules come from the installed wheels. Look
+      # them up without importing: some may need an optional extra.
+      - name: Find every module of the source tree
+        run: |
+          for root in src packages/vuer-lab/src; do
+            (cd "$root" && find . -name '*.py' | sed 's|^\./||; s|/__init__\.py$||; s|\.py$||; s|/|.|g')
+          done | sort | xargs .venv/bin/python -I -c '
+          import sys
+          from importlib.util import find_spec
+          def found(name):
+              parent = name.rpartition(".")[0]
+              return (not parent or found(parent)) and find_spec(name) is not None
+          missing = [name for name in sys.argv[1:] if not found(name)]
+          print(len(sys.argv) - 1, "modules, missing:", missing)
+          sys.exit(bool(missing) or len(sys.argv) == 1)
+          '
+      - name: Import what the README's rollout example uses
+        run: .venv/bin/python -I -c 'import runpy; runpy.run_path("packages/vuer-lab/examples/rollout.py")'

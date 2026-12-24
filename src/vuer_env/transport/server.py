@@ -4,13 +4,13 @@ import argparse
 import asyncio
 import hmac
 import logging
-import os
 import ssl
 
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
 from .. import registry
+from ..core._factory import _env_setting
 from ..protocol import (
     ARRAYS,
     MAX_MESSAGE_BYTES,
@@ -166,9 +166,9 @@ def add_service_options(parser):
 
 
 def run_service(env_id, args):
-    token = os.environ.get("VUER_ENV_TOKEN")
+    token = _env_setting("TOKEN")
     if not token:
-        raise ValueError("Set VUER_ENV_TOKEN")
+        raise ValueError("Set VUER_ENV_TOKEN or DL_ENV_TOKEN")
     if bool(args.cert) != bool(args.key):
         raise ValueError("Pass both --cert and --key for TLS")
 

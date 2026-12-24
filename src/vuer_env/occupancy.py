@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -395,7 +396,7 @@ class OccupancyMapper:
                 stamp = stamps.get(name, id(cloud))
                 if self._stamps.get(name) == stamp:
                     continue
-                self._stamps[name] = stamp
+                self._stamps[name] = deepcopy(stamp)  # the env may reuse the array
                 self._integrate(name, cloud, pose)
         meta = {
             "frame": self.grid.geometry.frame,

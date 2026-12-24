@@ -2,9 +2,42 @@
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
-from .config import configured, launch_config, sweep
+from .config import DEFAULT_EPISODE_STEPS, configured, launch_config, sweep
+
+
+def seed_list(text):
+    return [int(part) for part in text.split(",")]
+
+
+def play_policy(target, args):
+    """Evaluate over a fixed step budget, or over episodes when they are requested."""
+    first = 0 if args.seed is None else args.seed
+    if args.episodes is None and args.seeds is None:
+        if args.max_episode_steps is not None:
+            raise ValueError("--max-episode-steps requires --episodes or --seeds")
+        from .training import evaluate
+
+        steps = 1000 if args.steps is None else args.steps
+        return evaluate(target, args.checkpoint, seed=first, steps=steps)
+    if args.steps is not None:
+        raise ValueError("--steps applies to fixed-step evaluation only")
+    if args.seeds is not None and (args.episodes is not None or args.seed is not None):
+        raise ValueError("--seeds replaces --episodes and --seed")
+    from .episodes import evaluate_checkpoint
+
+    seeds = args.seeds
+    if seeds is None:
+        seeds = range(first, first + args.episodes)
+    cap = args.max_episode_steps
+    return evaluate_checkpoint(
+        target,
+        args.checkpoint,
+        seeds,
+        max_steps=DEFAULT_EPISODE_STEPS if cap is None else cap,
+    )
 
 
 def read_object(path):
@@ -12,6 +45,13 @@ def read_object(path):
     if not isinstance(values, dict):
         raise TypeError(f"Expected a JSON object in {path}")
     return values
+
+
+def positive(value):
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return number
 
 
 def main(argv=None):
@@ -22,6 +62,12 @@ def main(argv=None):
     parser.add_argument("--task", help="select a task from the bundle")
     commands = parser.add_subparsers(dest="command", required=True)
     train_parser = commands.add_parser("train", help="train one policy")
+    train_parser.add_argument(
+        "--resume",
+        metavar="CHECKPOINT",
+        help="continue from a step-<step>.train.pt checkpoint in a new run",
+    )
+    train_parser.add_argument("--output", help="override the output directory")
     train_parser.add_argument("config", type=Path)
     record = commands.add_parser("record", help="record YAM demonstrations")
     record.add_argument("config", type=Path)
@@ -45,13 +91,43 @@ def main(argv=None):
     sweep_parser.add_argument(
         "--run", action="store_true", help="train each generated run locally"
     )
+    sweep_parser.add_argument(
+        "--jobs", type=positive, default=1, help="trials to run at once with --run"
+    )
     launch = commands.add_parser("launch", help="execute a saved, resolved sweep plan")
     launch.add_argument("plan", type=Path)
+    launch.add_argument(
+        "--jobs", type=positive, default=1, help="trials to run at once"
+    )
+    launch.add_argument(
+        "--results",
+        type=Path,
+        help="record of trial outcomes (default: PLAN.results.jsonl beside the plan)",
+    )
+    launch.add_argument(
+        "--rerun-failed",
+        action="store_true",
+        help="run only the trials whose latest recorded outcome is not a success",
+    )
     play = commands.add_parser("play", help="evaluate a saved policy")
     play.add_argument("checkpoint", type=Path)
     play.add_argument("--target", help="override the target saved in params.json")
-    play.add_argument("--seed", type=int, default=0)
-    play.add_argument("--steps", type=int, default=1000)
+    play.add_argument("--seed", type=int, help="first reset seed (default: 0)")
+    play.add_argument(
+        "--steps", type=int, help="fixed step budget across episodes (default: 1000)"
+    )
+    play.add_argument(
+        "--episodes", type=int, help="run N complete episodes on seeds from --seed"
+    )
+    play.add_argument(
+        "--seeds", type=seed_list, help="run one complete episode per seed, as 100,101"
+    )
+    play.add_argument(
+        "--max-episode-steps",
+        type=int,
+        help=f"step cap per episode (default: {DEFAULT_EPISODE_STEPS})",
+    )
+    play.add_argument("--output", type=Path, help="also write the JSON report here")
     commands.add_parser("envs", help="list installed local environments")
     serve = commands.add_parser(
         "serve",
@@ -136,21 +212,40 @@ def main(argv=None):
         elif args.command == "train":
             from .training import train
 
-            print(train(configured(training_values(args.config), source=args.config)))
+            values = training_values(args.config)
+            if args.output:
+                values["output"] = args.output
+            if args.resume:
+                values["resume"] = args.resume
+            if args.resume and values.get("generated_run_id"):
+                # The parent's params.json: keep its settings under a fresh run ID.
+                cfg = launch_config(values)
+            else:
+                cfg = configured(values, source=args.config)
+            print(train(cfg))
         elif args.command == "sweep":
             plan = sweep(
                 training_values(args.config), read_object(args.axes), source=args.config
             )
             if args.run:
-                from .training import train
+                from . import launcher
 
-                for cfg in plan:
-                    print(train(cfg))
+                runs = list(plan)
+                code = launcher.launch(
+                    launcher.save_plan(runs),
+                    [vars(cfg) for cfg in runs],
+                    runs,
+                    jobs=args.jobs,
+                    bundle=args.bundle,
+                    task=args.task,
+                )
+                if code:
+                    sys.exit(code)
             else:
                 for cfg in plan:
                     print(json.dumps(vars(cfg)))
         elif args.command == "launch":
-            from .training import train
+            from . import launcher
 
             records = [
                 json.loads(line)
@@ -176,25 +271,28 @@ def main(argv=None):
                 raise ValueError(
                     f"Plan bundle_ref must match the downloaded task {bundle_ref!r}"
                 )
-            for cfg in runs:
-                print(train(cfg))
+            code = launcher.launch(
+                args.plan,
+                records,
+                runs,
+                results=args.results,
+                jobs=args.jobs,
+                rerun_failed=args.rerun_failed,
+                bundle=args.bundle,
+                task=args.task,
+            )
+            if code:
+                sys.exit(code)
         else:
-            from .training import evaluate
-
             evaluation_target = (
                 args.target
                 or target
                 or read_object(args.checkpoint.parent / "params.json")["target"]
             )
-            print(
-                json.dumps(
-                    evaluate(
-                        evaluation_target,
-                        args.checkpoint,
-                        seed=args.seed,
-                        steps=args.steps,
-                    )
-                )
-            )
+            report = play_policy(evaluation_target, args)
+            print(json.dumps(report))
+            if args.output:
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                args.output.write_text(json.dumps(report, indent=2) + "\n")
     except (OSError, ValueError, TypeError, KeyError) as error:
         parser.error(str(error))

@@ -3,7 +3,7 @@ from dataclasses import asdict
 
 import torch
 from tensordict import TensorDict
-from vuer_lab.envs import ManagerBasedRlEnv
+from vuer_lab.envs import RolloutEnv
 from vuer_lab.rl import PolicyRunner, VecEnv
 from vuer_lab.tasks.registry import load_env_cfg, load_rl_cfg, load_runner_cls
 
@@ -12,7 +12,7 @@ def rollout(task_id, checkpoint, seed=0, max_steps=1_000, device=None):
     device = device or ("cuda:0" if torch.cuda.is_available() else "cpu")
     env_cfg = load_env_cfg(task_id, num_envs=1, auto_reset=False)
     rl_cfg = load_rl_cfg(task_id)
-    sim = ManagerBasedRlEnv(cfg=env_cfg, device=device)
+    sim = RolloutEnv(cfg=env_cfg, device=device)
     try:
         env = VecEnv(sim, clip_actions=rl_cfg.clip_actions)
         runner_cls = load_runner_cls(task_id) or PolicyRunner
