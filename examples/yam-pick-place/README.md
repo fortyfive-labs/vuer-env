@@ -3,7 +3,7 @@
 Use recorded demonstrations to teach a policy the motion. Then replay a trial
 with an obstacle to see where that motion breaks down.
 
-This standalone example does not use Vuer Lab. It requires Python 3.11+, the
+The commands in this section do not use Vuer Lab. They require Python 3.11+, the
 Dreamlake CLI (`dl`) and access to the YAM bundle. Start in the repository root with an active virtual environment.
 
 ```sh
@@ -45,6 +45,26 @@ Find recordings (`001.npz` onward), weights (`clone.npz`), trial traces and
 the example directory with its recordings, pull the same bundle and use the same
 MuJoCo version. The loader checks both seed lists, the bundle
 index root hash and a digest of the scene code, model, meshes and simulation settings.
+
+## Switch tasks with Vuer Lab
+
+One host can lift the cube in one episode and place it in the tray in the next.
+The robot, scene and MuJoCo model stay the same. From the repository root,
+install both packages and pass the pulled bundle.
+
+```sh
+uv pip install . ./packages/vuer-lab -r examples/yam-pick-place/requirements.txt
+python examples/yam-pick-place/switch_tasks.py yam-demo/yam
+```
+
+`scene.py` presents the workcell to Vuer Lab's
+[task registry](../../packages/vuer-lab/README.md#switch-tasks-on-the-same-robot).
+The host reads contacts and the cube height from MuJoCo and decides whether each
+episode succeeded. The lift needs a 15 cm rise held for 0.25 simulated seconds.
+With the gripper pointing straight down, this arm reaches a rise of about 18 cm
+at most, so the scripted lift tilts it slightly.
+
+## Tests
 
 To run the physics test from the repository root, set `VUER_YAM_BUNDLE` to the
 absolute path of the pulled `yam` directory and run
