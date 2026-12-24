@@ -295,9 +295,10 @@ print(rollout(task_id, Path("path/to/policy.pt"), seed=7, device="cpu"))
 
 - `load_env_cfg(task_id, num_envs=1, auto_reset=False)` configures a single
   simulator with manual reset.
-- `ManagerBasedRlEnv` opens the registered provider. It exposes a leading batch
+- `RolloutEnv` opens the registered provider. It exposes a leading batch
   dimension of one, flattened `actor` and `critic` observations, and separate
-  boolean termination and truncation tensors.
+  boolean termination and truncation tensors. Its former name,
+  `ManagerBasedRlEnv`, still works with a `DeprecationWarning`.
 - `VecEnv` adapts the simulator for `PolicyRunner`. Load the checkpoint before
   requesting the inference callable. The runner validates the checkpoint's
   observation and action spaces against the provider's spaces.
