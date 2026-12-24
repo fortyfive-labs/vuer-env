@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 
 
@@ -25,7 +26,16 @@ def register_bundle(root: Path, task: str | None = None) -> tuple[str, str]:
     backend = index.get("backend") if task == index.get("entry") else None
     if isinstance(backend, dict):
         backend = backend.get("name")
-    backend = backend or task_entry.get("defaultBackend")
+    backend = (
+        backend
+        or os.getenv("VUER_ENV_BACKEND")
+        or os.getenv("DL_ENV_BACKEND")
+        or task_entry.get("defaultBackend")
+    )
+    if isinstance(backend, str) and backend not in backends:
+        raise ValueError(
+            f"Unknown backend {backend!r} for task {task!r}. Choose from {', '.join(backends)}"
+        )
     backend_ref = backends.get(backend) if isinstance(backend, str) else None
     if not isinstance(backend_ref, str) or not backend_ref.startswith("#"):
         raise ValueError(f"Task {task!r} needs a local backend registration entry")
