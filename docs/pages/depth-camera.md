@@ -16,6 +16,11 @@ to bend away at the edges.
 
 ## Keep the measurement fixed
 
+**Version required.** Choosing `mode` separately from `format` needs a Vuer Unity
+app and client built from its `main` branch after December 22, 2026. The
+`v0.2.0.dev2` preview and earlier do not support it. There, the format
+decides the measurement, as in the automatic mode column below.
+
 For a policy that expects axial depth, start with this Vuer Unity capture file.
 Save it as `depth.yaml`. Set the corresponding Vuer Env camera’s
 `CameraCalibration.depth_mode` to `"axial_z"` too.
