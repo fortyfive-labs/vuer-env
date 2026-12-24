@@ -1,0 +1,3 @@
+runtime: mujoco
+# Local directory from dl bundle pull 'fortyfive/yam-cube-lift@2#lift:vuer-env' -o yam
+bundle: yam

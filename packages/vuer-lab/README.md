@@ -11,6 +11,11 @@ python -m pip install vuer-lab
 
 To install both packages from source, run `uv pip install . ./packages/vuer-lab` from the repository root.
 
+To learn from demonstrations instead of rewards, see the standalone
+[YAM pick-and-place example](https://github.com/fortyfive-labs/vuer-env/tree/main/examples/yam-pick-place).
+
+## Train a policy with PPO
+
 Supply one of three targets in `run.json`:
 
 - a registered environment ID, to run the simulation in the training process;
@@ -21,8 +26,12 @@ Supply one of three targets in `run.json`:
 Local training can run several independent environments in one process. A
 shared-memory target opens one simulation per environment, up to the server's
 `--max-clients`. A remote URL identifies one simulation environment. Set
-`VUER_ENV_TOKEN` on the machine running `vuer-lab` to authenticate a remote
-connection, or a shared-memory one when its server requires a token.
+`VUER_ENV_TOKEN` or `DL_ENV_TOKEN` on the machine running `vuer-lab` to
+authenticate a remote connection, or a shared-memory one when its server
+requires a token. If you set `VUER_ENV_URI` or `DL_ENV_URI`, the target must
+match that URI to use the token. For either setting, the first nonempty
+`VUER_ENV_` value takes precedence. If the two prefixes name different URIs,
+each token is used only with its own URI.
 
 ```json
 {
