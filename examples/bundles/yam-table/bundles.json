@@ -1,0 +1,11 @@
+{
+  "name": "yam-table",
+  "title": "YAM Lift backend example",
+  "entries": {
+    "mujoco": {
+      "kind": "backend",
+      "path": "src/example_yam_table/backends/mujoco.py",
+      "uses": ["src/", "pyproject.toml*", "example_yam_table-*"]
+    }
+  }
+}
