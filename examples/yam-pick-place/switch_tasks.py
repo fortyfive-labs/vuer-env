@@ -20,7 +20,7 @@ from scene import YamScene  # noqa: E402
 from verifiers import CubeLiftVerifier, PickPlaceVerifier  # noqa: E402
 
 
-def make_host(root, *, box=False):
+def make_host(root, *, box=False, adapt=lambda robot: robot):
     scene = YamScene(root, box=box)
     tasks = TaskRegistry()
     tasks.register("cube_lift", cube_lift())
@@ -28,7 +28,7 @@ def make_host(root, *, box=False):
     return tasks.make(
         {"task": "cube_lift"},
         scene=scene,
-        robot=joint_positions(scene.joint_space),
+        robot=adapt(joint_positions(scene.joint_space)),
         verifiers={"cube_lift": CubeLiftVerifier(), "pick_place": PickPlaceVerifier()},
     )
 
