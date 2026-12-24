@@ -25,6 +25,7 @@ from vuer_env import EnvSpec, registry
 from vuer_env.spaces import Dict
 from vuer_env.vector import VecEnv, VecEnvView, register_vec, tree_map
 
+from .backends import _CLIENT_ARGUMENTS, _VEC_ARGUMENTS
 from .scene import IsaacLabScene
 from .thread import on_isaac_thread
 
@@ -266,7 +267,7 @@ def make_task_vec_env(
     return IsaacLabVecEnv(cfg, num_envs)
 
 
-_TASKS: dict[str, Callable[[], ManagerBasedRLEnvCfg]] = {}
+_TASKS: dict[str, Callable[..., ManagerBasedRLEnvCfg]] = {}
 
 
 @dataclass(frozen=True)
@@ -276,22 +277,29 @@ class _TaskFactory:
     env_id: str
     batched: bool
 
-    def __call__(self, *, num_envs=None, **options):
+    def __post_init__(self):
+        # The registry lists an entry point by its __qualname__, which instances lack.
+        object.__setattr__(self, "__qualname__", type(self).__qualname__)
+
+    def __call__(self, **options):
         from . import make_task_env
 
-        cfg = _TASKS[self.env_id]()
-        if self.batched:
-            return make_task_vec_env(cfg, num_envs, **options)
-        return make_task_env(cfg)
+        options = {k: v for k, v in options.items() if k not in _CLIENT_ARGUMENTS}
+        if not self.batched:
+            return make_task_env(_TASKS[self.env_id](**options))
+        num_envs = options.pop("num_envs")
+        vec_options = {name: options.pop(name) for name in _VEC_ARGUMENTS if name in options}
+        return make_task_vec_env(_TASKS[self.env_id](**options), num_envs, **vec_options)
 
 
-def register_task(env_id: str, task_cfg: Callable[[], ManagerBasedRLEnvCfg]) -> str:
+def register_task(env_id: str, task_cfg: Callable[..., ManagerBasedRLEnvCfg]) -> str:
     """Register a Vuer Lab task on Isaac Lab, as one environment and as a batch.
 
     ``vuer_env.make(env_id)`` builds one environment (``make_task_env``), and
     ``vuer_env.make_vec(env_id, num_envs=N)`` builds N copies in one scene,
-    which ``vuer-lab`` uses for training. Registering an id again replaces its
-    ``task_cfg``.
+    which ``vuer-lab`` uses for training. Other keyword arguments of either call go
+    to ``task_cfg``, which raises ``TypeError`` for one it does not take.
+    Registering an id again replaces its ``task_cfg``.
     """
     _TASKS[env_id] = task_cfg
     registry.register(env_id, _TaskFactory(env_id, batched=False))

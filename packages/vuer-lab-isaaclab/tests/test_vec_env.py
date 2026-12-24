@@ -5,6 +5,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import torch
@@ -257,6 +258,31 @@ class VecEnvTests(unittest.TestCase):
         self.assertEqual(single.observation_space, envs.single_observation_space)
         single.close()
         self.assertEqual(len(built), 2)
+
+    def test_registered_task_is_listed(self):
+        env_id = "vuer-lab-isaaclab-test/listed-v0"
+        register_task(env_id, lambda: self.cfg)
+        (entry,) = [entry for entry in registry.list() if entry["id"] == env_id]
+        self.assertEqual(entry["entry_point"], "vuer_lab_isaaclab.vec_env:_TaskFactory")
+
+    def test_make_passes_overrides_to_the_task(self):
+        def cfg(episode_steps=5):
+            scene = dataclasses.replace(self.cfg.scene, episode_steps=episode_steps)
+            return dataclasses.replace(self.cfg, scene=scene)
+
+        env_id = "vuer-lab-isaaclab-test/overrides-v0"
+        register_task(env_id, cfg)
+        with (
+            patch("vuer_lab_isaaclab.make_task_env", lambda cfg: cfg),
+            patch("vuer_lab_isaaclab.vec_env.make_task_vec_env", lambda cfg, n, **options: cfg),
+        ):
+            for make in (registry.make, lambda *a, **k: make_vec(*a, 2, **k)):
+                self.assertEqual(make(env_id, token=None).scene.episode_steps, 5)
+                self.assertEqual(make(env_id, episode_steps=3).scene.episode_steps, 3)
+                with self.assertRaisesRegex(TypeError, "episode_step"):
+                    make(env_id, episode_step=3)
+            with self.assertRaisesRegex(TypeError, "num_envs"):
+                registry.make(env_id, num_envs=4)  # one environment; make_vec builds more
 
 
 class CachedRowsTests(unittest.TestCase):

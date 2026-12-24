@@ -42,6 +42,8 @@ __all__ = ["TaskBackend", "vec_registrar"]
 
 # Keyword arguments that Vuer Env clients pass to every factory; not task settings.
 _CLIENT_ARGUMENTS = ("token",)
+# Keyword arguments of make_vec that configure the VecEnv; the others are task settings.
+_VEC_ARGUMENTS = ("array_api", "processes", "device", "perturb", "reward_fn", "terminated_fn")
 
 
 class TaskBackend:
@@ -73,10 +75,7 @@ class TaskBackend:
         """Build ``num_envs`` copies in one scene, as ``vuer_env.make_vec(env_id, N)`` does."""
         from .vec_env import make_task_vec_env
 
-        vec_options = {}
-        for name in ("array_api", "processes", "device", "perturb", "reward_fn", "terminated_fn"):
-            if name in options:
-                vec_options[name] = options.pop(name)
+        vec_options = {name: options.pop(name) for name in _VEC_ARGUMENTS if name in options}
         # The stock registration's settings, as make() would pass them, with make_vec's overrides.
         entry = registry.get(self.env_id)
         settings = {**entry.defaults, **options}

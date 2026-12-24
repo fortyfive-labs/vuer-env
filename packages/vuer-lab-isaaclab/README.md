@@ -123,6 +123,9 @@ def register_tasks():
     return register_task("example/reach-isaaclab-v0", task_cfg)
 ```
 
+Settings given to `make` or `make_vec`, such as `make(id, episode_steps=100)`, go to
+`task_cfg` as keyword arguments; one that it does not take raises `TypeError`.
+
 Then `vuer-lab --bundle <folder> train|play|serve` uses Isaac Lab physics, and
 `"num_envs": 64` in `run.json` trains 64 copies in one scene.
 
