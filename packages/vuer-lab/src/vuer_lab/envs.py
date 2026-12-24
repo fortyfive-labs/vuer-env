@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from math import isclose
 from typing import Any, Protocol
+from warnings import warn
 
 from vuer_env import Env, EnvSpec
 from vuer_env.spaces import Dict, Space
@@ -172,8 +173,11 @@ class ManagerBasedRLEnv(Env):
             self.scene.close()
 
 
-class ManagerBasedRlEnv:
-    """Expose one registered simulator through the batched native rollout API."""
+class RolloutEnv:
+    """Expose one registered simulator through the batched native rollout API.
+
+    Fills the role of mjlab's ``ManagerBasedRlEnv`` in a playback script.
+    """
 
     def __init__(self, cfg, *, device="cpu"):
         import torch
@@ -226,3 +230,14 @@ class ManagerBasedRlEnv:
 
     def close(self):
         self._env.close()
+
+
+def __getattr__(name):
+    if name == "ManagerBasedRlEnv":
+        warn(
+            "vuer_lab.envs.ManagerBasedRlEnv is now RolloutEnv",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return RolloutEnv
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
