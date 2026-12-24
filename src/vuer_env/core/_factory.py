@@ -31,7 +31,10 @@ def _connection_defaults(target, token):
                 raise ValueError("VUER_ENV_KEY or DL_ENV_KEY must be a registered local ID")
             target = key or "ws://127.0.0.1:8767"
     if token is None and target == uri and (is_remote(target) or is_shared_memory(target)):
-        token = _env_setting("TOKEN")
+        # A token set beside a different URI belongs to that server.
+        for prefix in ("VUER_ENV", "DL_ENV"):
+            if (os.getenv(f"{prefix}_URI") or uri) == uri:
+                token = token or os.getenv(f"{prefix}_TOKEN") or None
     return target, token
 
 

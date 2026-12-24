@@ -1,12 +1,18 @@
 """The same connection settings apply to sync and async clients and service CLIs."""
 
+import asyncio
+import http
 import os
 import sys
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from websockets.asyncio.server import serve
+from websockets.exceptions import ConnectionClosed
+
 from vuer_env import aio, make, registry
+from vuer_env.protocol import RemoteError, decode
 from vuer_env.transport import server
 
 
@@ -67,6 +73,57 @@ class ClientDefaults(unittest.IsolatedAsyncioTestCase):
         with patch("vuer_env.transport.shm_client.connect") as connect:
             make("shm:///run/other.sock")
             connect.assert_called_once_with("shm:///run/other.sock", token=None, timeout=2.0)
+
+    async def test_token_set_beside_another_uri_is_not_used(self):
+        os.environ.update(
+            VUER_ENV_URI="ws://localhost:1",
+            DL_ENV_URI="wss://prod.example/env",
+            DL_ENV_TOKEN="production",
+        )
+        with patch("vuer_env.sync._make_remote") as connect:
+            with self.assertRaisesRegex(TypeError, "needs token"):
+                make()
+            connect.assert_not_called()
+            os.environ["VUER_ENV_URI"] = "wss://prod.example/env"
+            make()
+            connect.assert_called_once_with(
+                "wss://prod.example/env", token="production", timeout=2.0
+            )
+
+    async def test_redirects_keep_the_token_on_one_server(self):
+        received = []
+
+        async def record(connection):
+            received.append((connection.request.path, decode(await connection.recv())["args"]))
+
+        def redirect_to(location):
+            def respond(connection, request):
+                if request.path == "/env":
+                    response = connection.respond(http.HTTPStatus.FOUND, "")
+                    response.headers["Location"] = location
+                    return response
+
+            return respond
+
+        os.environ["VUER_ENV_TOKEN"] = "private"
+        async with serve(record, "127.0.0.1", 0) as other:
+            port = other.sockets[0].getsockname()[1]
+            moved = redirect_to(f"ws://127.0.0.1:{port}/stolen")
+            async with serve(record, "127.0.0.1", 0, process_request=moved) as server:
+                port = server.sockets[0].getsockname()[1]
+                os.environ["VUER_ENV_URI"] = f"ws://127.0.0.1:{port}/env"
+                with self.assertRaisesRegex(RemoteError, "different server"):
+                    await aio.make()
+                with self.assertRaisesRegex(RemoteError, "different server"):
+                    await asyncio.to_thread(make)
+        self.assertEqual(received, [])
+        async with serve(record, "127.0.0.1", 0, process_request=redirect_to("/v2")) as server:
+            port = server.sockets[0].getsockname()[1]
+            os.environ["VUER_ENV_URI"] = f"ws://127.0.0.1:{port}/env"
+            with self.assertRaises(ConnectionClosed):  # The recorder hangs up.
+                await aio.make()
+        self.assertEqual([path for path, _ in received], ["/v2"])
+        self.assertEqual(received[0][1]["token"], "private")
 
     def test_misplaced_targets(self):
         os.environ["VUER_ENV_KEY"] = "ws://host"

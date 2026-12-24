@@ -10,7 +10,7 @@ The same `make(target)` call reaches a simulation in three ways. The returned en
 
 ## Choose the target at launch
 
-You can move the simulator without editing the policy. Set the target in the launch environment, then call `make()` or `await aio.make()`. The `VUER_ENV_` and `DL_ENV_` prefixes are interchangeable. For each setting, a nonempty `VUER_ENV_` value wins.
+You can move the simulator without editing the policy. Set the target in the launch environment, then call `make()` or `await aio.make()`. The `VUER_ENV_` and `DL_ENV_` prefixes are interchangeable. For each setting, a nonempty `VUER_ENV_` value wins. If the two prefixes name different URIs, the client never sends one prefix's token to the other's URI.
 
 | Setting | Alias | When to use it |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ with make() as env:
     result = env.step(env.action_space.sample())
 ```
 
-To use a remote simulator, change the URI and supply its token through your launcher's secret settings. An explicit target or `token=` takes precedence. The client uses the environment token only for an exact match with the configured URI. Pass `token=` when you specify a different endpoint. With no URI or local ID configured, `make(token=...)` connects to `ws://127.0.0.1:8767`.
+To use a remote simulator, change the URI and supply its token through your launcher's secret settings. An explicit target or `token=` takes precedence. The client uses the environment token only for an exact match with the configured URI. It refuses a redirect to a different server. Pass `token=` when you specify a different endpoint. With no URI or local ID configured, `make(token=...)` connects to `ws://127.0.0.1:8767`.
 
 ## Local provider
 
