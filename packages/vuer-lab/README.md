@@ -289,22 +289,26 @@ task: cube_lift
 
 Install `vuer-lab[tasks]` for YAML. See the [lift](examples/tasks/cube_lift.yaml)
 and [placement](examples/tasks/pick_place.yaml) files. The Python API also
-accepts `{"task": "pick_place"}`.
+accepts `{"task": "pick_place"}`. The tasks and verifiers in that directory are
+examples. Copy them to start your own. Vuer Lab itself contains no tasks.
 
 The following host setup takes a composed simulation and the robot's
-position `JointSpace`. Run it from `packages/vuer-lab`.
+position `JointSpace`. Run it from `packages/vuer-lab/examples/tasks`.
 
 ```python
+from cube_lift import cube_lift
+from pick_place import pick_place
+from verifiers import CubeLiftVerifier, PickPlaceVerifier
+
 from vuer_lab.robots import joint_positions
-from vuer_lab.tasks import TaskRegistry, cube_lift, pick_place
-from vuer_lab.verifiers import CubeLiftVerifier, PickPlaceVerifier
+from vuer_lab.tasks import TaskRegistry
 
 def make_host(scene, joint_space):
     tasks = TaskRegistry()
     tasks.register("cube_lift", cube_lift())
     tasks.register("pick_place", pick_place())
     return tasks.make(
-        "examples/tasks/cube_lift.yaml",
+        "cube_lift.yaml",
         scene=scene,
         robot=joint_positions(joint_space),
         verifiers={
@@ -314,7 +318,7 @@ def make_host(scene, joint_space):
     )
 ```
 
-Call `host.select_task("examples/tasks/pick_place.yaml")` between episodes,
+Call `host.select_task("pick_place.yaml")` between episodes,
 then `host.reset(seed=42)`. The same host, robot spaces and scene stay open.
 Close the host when done. It owns the scene.
 
@@ -331,9 +335,16 @@ the first qualifying sample. A drop restarts the interval. Once verified,
 the result stays true until reset.
 
 **Placement.** The host checks `cube.grasped` and `tray.supports(cube)`.
-It requires a grasp followed by a release with support from the tray.
+It requires a grasp, then a release with support from the tray for 0.25
+simulated seconds. A new grasp or lost support restarts the interval. The
+result becomes false again if the cube leaves the tray.
 The host checks the scene's entities and verifier inputs before building a
 task and again before reset. A missing tray stops placement before simulation.
+
+**Scoring.** Host code can read `host.last_verified` after a step, even when a
+vector environment has already started the next episode. `vuer-lab play --seeds`
+uses it as the episode's success when the host runs in the same process. A
+remote client reports success as unknown, because the verdict stays on the host.
 
 **Installed providers.** A trusted package can publish a `TaskProvider`
 object in the `vuer_lab.tasks` entry point group. Call

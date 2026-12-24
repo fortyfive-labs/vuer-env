@@ -3,6 +3,20 @@
 from math import isclose, isfinite
 
 
+class _Hold:
+    """Time an uninterrupted condition in simulated seconds."""
+
+    def __init__(self, seconds):
+        self.seconds = seconds
+        self.samples = 0
+
+    def update(self, scene, active):
+        self.samples = self.samples + 1 if active else 0
+        # Count elapsed intervals since the first qualifying sample.
+        elapsed = (self.samples - 1) * scene.config.step_dt
+        return elapsed >= self.seconds or isclose(elapsed, self.seconds)
+
+
 class CubeLiftVerifier:
     """Require a continuous rise from reset height, timed in simulated seconds."""
 
@@ -27,22 +41,22 @@ class CubeLiftVerifier:
 
     def reset(self, scene):
         self.threshold = self._height(scene) + self.rise_m
-        self.samples = 0
+        self.hold = _Hold(self.hold_s)
         self.passed = False
 
     def check(self, scene):
-        height = self._height(scene)
-        if not self.passed:
-            high = height >= self.threshold
-            self.samples = self.samples + 1 if high else 0
-            # Count elapsed intervals since the first qualifying sample.
-            elapsed = (self.samples - 1) * scene.config.step_dt
-            self.passed = elapsed >= self.hold_s or isclose(elapsed, self.hold_s)
+        high = self._height(scene) >= self.threshold
+        self.passed = self.passed or self.hold.update(scene, high)
         return self.passed
 
 
 class PickPlaceVerifier:
-    """Check that the cube was grasped and now rests on the tray after release."""
+    """Require a grasp, then an uninterrupted release with support from the tray."""
+
+    def __init__(self, *, hold_s=0.25):
+        if not (isfinite(hold_s) and hold_s > 0):
+            raise ValueError("hold_s must be positive and finite")
+        self.hold_s = hold_s
 
     def validate(self, scene):
         if not hasattr(scene.entities["cube"], "grasped"):
@@ -52,10 +66,12 @@ class PickPlaceVerifier:
 
     def reset(self, scene):
         self.grasped = False
+        self.hold = _Hold(self.hold_s)
 
     def check(self, scene):
         cube = scene.entities["cube"]
         self.grasped = self.grasped or cube.grasped
-        return (
+        placed = (
             self.grasped and not cube.grasped and scene.entities["tray"].supports(cube)
         )
+        return self.hold.update(scene, placed)

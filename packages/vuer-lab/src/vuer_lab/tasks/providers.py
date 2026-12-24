@@ -112,7 +112,12 @@ class TaskRegistry:
 
 
 class TaskHost(ManagerBasedRLEnv):
-    """Reuse one scene and robot across episodes. The host owns the scene."""
+    """Reuse one scene and robot across episodes. The host owns the scene.
+
+    ``verified`` is the verdict of the current episode. ``last_verified`` is the
+    verdict after the latest step. A reset keeps it, so host code can still read
+    the result of an episode that a vector environment has already reset.
+    """
 
     def __init__(self, registry, config, *, scene, robot: RobotIO, verifiers):
         cfg = ManagerBasedRLEnvCfg(
@@ -123,6 +128,7 @@ class TaskHost(ManagerBasedRLEnv):
         )
         super().__init__(cfg, lambda _: scene)
         self._registry = registry
+        self.last_verified: bool | None = None
         # A registry and verifier configuration may be shared by a batch of
         # worlds. Their timers and latched verdicts must never be shared.
         self._verifiers = {name: deepcopy(value) for name, value in verifiers.items()}
@@ -171,6 +177,7 @@ class TaskHost(ManagerBasedRLEnv):
         return result
 
     def step(self, action, *, modes=None, dt=None):
+        self.last_verified = None
         result = super().step(action, modes=modes, dt=dt)
         try:
             self.verified = bool(self._verifier.check(self.scene))
@@ -178,4 +185,5 @@ class TaskHost(ManagerBasedRLEnv):
             self._needs_reset = True
             self.verified = False
             raise
+        self.last_verified = self.verified
         return result

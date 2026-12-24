@@ -1,6 +1,6 @@
 """Lift the cube."""
 
-from .providers import Task, TaskProvider
+from vuer_lab.tasks import Task, TaskProvider
 
 
 def cube_lift(*, max_steps=None):

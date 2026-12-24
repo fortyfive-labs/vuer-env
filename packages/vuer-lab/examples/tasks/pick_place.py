@@ -1,6 +1,6 @@
 """Pick up the cube and place it in the tray."""
 
-from .providers import Task, TaskProvider
+from vuer_lab.tasks import Task, TaskProvider
 
 
 def pick_place(*, max_steps=None):

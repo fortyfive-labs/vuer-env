@@ -1,5 +1,6 @@
 """Exercise host contracts using controlled scene measurements, without a simulator."""
 
+import sys
 import tempfile
 import unittest
 from importlib.util import find_spec
@@ -7,14 +8,21 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import numpy as np
 from vuer_env.spaces import JointSpace
+from vuer_env.vector import SyncVecEnv
 
+from vuer_lab.episodes import evaluate_episodes
 from vuer_lab.robots import joint_positions
 from vuer_lab.scene import SceneCfg
-from vuer_lab.tasks import TaskProvider, TaskRegistry, cube_lift, pick_place
-from vuer_lab.verifiers import CubeLiftVerifier, PickPlaceVerifier
+from vuer_lab.tasks import TaskProvider, TaskRegistry
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples/tasks"
+sys.path.insert(0, str(EXAMPLES))
+
+from cube_lift import cube_lift  # noqa: E402
+from pick_place import pick_place  # noqa: E402
+from verifiers import CubeLiftVerifier, PickPlaceVerifier  # noqa: E402
 
 
 class Scene:
@@ -92,6 +100,9 @@ class ProviderTests(unittest.TestCase):
             host.step([0.0])
             self.assertFalse(host.verified)
             cube.grasped = False
+            for _ in range(5):
+                host.step([0.0])
+                self.assertFalse(host.verified)
             obs, reward, _, _, info = host.step([0.0])
             self.assertTrue(host.verified)
             self.assertEqual(reward, 0.0)
@@ -133,6 +144,53 @@ class ProviderTests(unittest.TestCase):
         self.assertNotIn("verified", info)
         host.reset()
         self.assertFalse(host.verified)
+
+    def test_placement_requires_an_uninterrupted_release(self):
+        host = self.make({"task": "pick_place"})
+        host.reset()
+        cube, tray = self.scene.entities["cube"], self.scene.entities["tray"]
+        tray.supports.return_value = True
+        # The grasp signal drops for one sample while the gripper holds the cube.
+        for grasped in [True, False, True] + [False] * 5:
+            cube.grasped = grasped
+            host.step([0.0])
+            self.assertFalse(host.verified)
+        host.step([0.0])
+        self.assertTrue(host.verified)
+        tray.supports.return_value = False
+        host.step([0.0])
+        self.assertFalse(host.verified)
+        for value in (float("inf"), 0.0):
+            with self.assertRaises(ValueError):
+                PickPlaceVerifier(hold_s=value)
+
+    def test_host_scores_episodes_without_showing_the_policy(self):
+        class Lifted(Scene):
+            def step(self):
+                self.entities["cube"].position_m[2] = 0.4
+
+        def lifted():
+            return self.tasks.make(
+                {"task": "cube_lift"},
+                scene=Lifted(),
+                robot=self.robot,
+                verifiers=self.verifiers,
+            )
+
+        for host, expected in ((lifted(), 1.0), (self.make({"task": "cube_lift"}), 0.0)):
+            report = evaluate_episodes(host, lambda _: [0.0], [1, 2])
+            self.assertEqual(report["summary"]["success_known"], 2)
+            self.assertEqual(report["summary"]["success_rate"], expected)
+        hosts = [lifted(), lifted()]
+        batch = SyncVecEnv([lambda host=host: host for host in hosts])
+        batch.reset(seed=0)
+        for _ in range(12):
+            _, _, _, truncated, info = batch.step(np.zeros((2, 1)))
+        self.assertTrue(truncated.all())  # Both hosts have started a new episode.
+        self.assertEqual([host.verified for host in hosts], [False, False])
+        self.assertEqual([host.last_verified for host in hosts], [True, True])
+        for item in info["env_infos"]:
+            self.assertFalse({"success", "verified", "last_verified"} & item.keys())
 
     def test_host_supplies_thresholds(self):
         self.tasks.register("short_lift", cube_lift())
