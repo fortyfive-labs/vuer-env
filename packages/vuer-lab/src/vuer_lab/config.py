@@ -12,6 +12,7 @@ from params_proto import Sweep, proto
 
 _RUN_ID_TEMPLATES = {"{id}", "{uuid}"}
 _RUN_HASH = re.compile(r"[a-fA-F0-9]{7,64}")
+DEFAULT_EPISODE_STEPS = 1000
 
 
 @proto
@@ -42,6 +43,9 @@ class Training:
     output: str = ""
     eval_steps: int = 0
     eval_seed: int | None = None
+    eval_episodes: int = 0
+    eval_seeds: tuple[int, ...] = ()
+    eval_max_episode_steps: int = DEFAULT_EPISODE_STEPS
     checkpoint_interval: int = 50
     dash_prefix: str = ""
     run_suffix: str = "{id}"
@@ -58,6 +62,29 @@ def is_remote(target: str) -> bool:
 def is_shared_memory(target: str) -> bool:
     """A simulation in another process or container on this machine (``shm:///path``)."""
     return target.startswith("shm://")
+
+
+def check_seeds(name: str, seeds) -> tuple[int, ...]:
+    seeds = tuple(seeds)
+    if any(type(seed) is not int or not 0 <= seed < 2**32 for seed in seeds):
+        raise ValueError(f"{name} must contain 32-bit unsigned integers")
+    if len(set(seeds)) != len(seeds):
+        raise ValueError(f"{name} must not repeat a seed")
+    return seeds
+
+
+def first_eval_seed(cfg: Training) -> int:
+    if cfg.eval_seed is not None:
+        return cfg.eval_seed
+    return (cfg.seed + cfg.num_envs) % 2**32
+
+
+def episode_seeds(cfg: Training) -> tuple[int, ...]:
+    """Reset seeds of the per-episode evaluation; empty when it is disabled."""
+    if cfg.eval_seeds:
+        return tuple(cfg.eval_seeds)
+    first = first_eval_seed(cfg)
+    return tuple((first + i) % 2**32 for i in range(cfg.eval_episodes))
 
 
 def experiment_from(source: str | Path) -> str:
@@ -214,6 +241,15 @@ def configured(
         type(cfg.eval_seed) is not int or not 0 <= cfg.eval_seed < 2**32
     ):
         raise ValueError("eval_seed must be a 32-bit unsigned integer")
+    if type(cfg.eval_episodes) is not int or cfg.eval_episodes < 0:
+        raise ValueError("eval_episodes must be a non-negative integer")
+    if not isinstance(cfg.eval_seeds, (tuple, list)):
+        raise TypeError("eval_seeds must be a sequence of seeds")
+    check_seeds("eval_seeds", cfg.eval_seeds)
+    if cfg.eval_episodes and cfg.eval_seeds:
+        raise ValueError("Set either eval_episodes or eval_seeds")
+    if type(cfg.eval_max_episode_steps) is not int or cfg.eval_max_episode_steps < 1:
+        raise ValueError("eval_max_episode_steps must be a positive integer")
     if type(cfg.checkpoint_interval) is not int or cfg.checkpoint_interval < 0:
         raise ValueError("checkpoint_interval must be a non-negative integer")
     for name in (
@@ -230,6 +266,9 @@ def configured(
             raise ValueError(f"{name} must be an integer at least {minimum}")
     if cfg.seed + cfg.num_envs > 2**32:
         raise ValueError("The environment seeds must fit in 32 bits")
+    training_seeds = range(cfg.seed, cfg.seed + cfg.num_envs)
+    if any(seed in training_seeds for seed in episode_seeds(cfg)):
+        raise ValueError("Evaluation episodes must not reuse a training reset seed")
     for name in ("learning_rate", "init_noise_std", "max_grad_norm", "desired_kl"):
         value = getattr(cfg, name)
         if type(value) not in (int, float) or not isfinite(value) or value <= 0:

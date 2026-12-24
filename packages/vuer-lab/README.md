@@ -40,6 +40,10 @@ vuer-lab train run.json
 vuer-lab play "runs/baseline/env/seed-7/<id>/policy.pt" --steps 1000
 ```
 
+`play --steps` sums rewards over a fixed step budget. To compare policies, run
+complete episodes on the same held-out seeds instead; see
+[Evaluating complete episodes](#evaluating-complete-episodes).
+
 By default, local runs live under `runs/<experiment>/<environment>/seed-<seed>/<id>`.
 Each launch creates a fresh ID. Set `run_suffix` to `""` for a baseline whose
 path ends at `seed-<seed>`.
@@ -65,6 +69,35 @@ or start a single run with `configured(config, source=__file__)`.
 The runner includes a native PPO algorithm and accepts an alternate on-policy optimizer. Environments can expose Box or Discrete actions, or
 dictionaries of continuous Box actions. Observations are flattened before being
 passed to the policy. Runs save the resolved parameters and trained policy locally.
+
+## Evaluating complete episodes
+
+```sh
+vuer-lab play policy.pt --target my/task-v0 --seeds 100,101,102 --output report.json
+vuer-lab play policy.pt --target my/task-v0 --seed 100 --episodes 50 --max-episode-steps 500
+```
+
+Each seed resets the environment and runs one episode with the policy's
+deterministic actions, until the environment terminates or truncates it. An
+episode that reaches the step cap first (1000 by default) is marked
+`step_capped`. The report lists the return, length, ending and success of every
+seed under `results`, and the aggregates under `summary`. Return and length
+statistics include step-capped episodes, so compare policies with the same seeds
+and cap, and check the `step_capped` count. `return_std` is the population
+standard deviation.
+
+Success comes only from the task. Set `info["success"]` to `True` or `False` on
+the step that ends the episode. If the key is missing or `None`, or the episode
+was step-capped, success is unknown (`null`). `success_rate` covers the
+`success_known` episodes and is `null` when there are none. It is never inferred
+from the return or from `terminated`.
+
+To run this after training, set `eval_episodes` to a count or `eval_seeds` to an
+explicit list, and optionally `eval_max_episode_steps`. A count starts at
+`eval_seed`, or at the first seed after the training seeds. Seeds that training
+used to reset its environments are rejected. The report is saved as
+`evaluation.json`, and to Dash when enabled. `eval_steps` still runs the
+fixed-step evaluation, and both can be set.
 
 ## Building tasks
 
@@ -185,8 +218,8 @@ print(rollout(task_id, Path("path/to/policy.pt"), seed=7, device="cpu"))
   requesting the inference callable. The runner validates the checkpoint's
   observation and action spaces against the provider's spaces.
 - Stop at the first termination or truncation. Track the caller's step budget
-  independently. The `play` command reports over a step budget and can reset
-  across multiple episodes.
+  independently. The `play --steps` command reports over a step budget and can
+  reset across multiple episodes.
 
 The backend simulation and the checkpoint's tensor device are independent.
 The example uses CUDA for policy inference when available and accepts

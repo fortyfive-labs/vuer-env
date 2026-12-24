@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from .config import configured, launch_config, sweep
+from .config import DEFAULT_EPISODE_STEPS, configured, launch_config, sweep
 
 
 def read_object(path):
@@ -12,6 +12,38 @@ def read_object(path):
     if not isinstance(values, dict):
         raise TypeError(f"Expected a JSON object in {path}")
     return values
+
+
+def seed_list(text):
+    return [int(part) for part in text.split(",")]
+
+
+def play_policy(target, args):
+    """Evaluate over a fixed step budget, or over episodes when they are requested."""
+    first = 0 if args.seed is None else args.seed
+    if args.episodes is None and args.seeds is None:
+        if args.max_episode_steps is not None:
+            raise ValueError("--max-episode-steps requires --episodes or --seeds")
+        from .training import evaluate
+
+        steps = 1000 if args.steps is None else args.steps
+        return evaluate(target, args.checkpoint, seed=first, steps=steps)
+    if args.steps is not None:
+        raise ValueError("--steps applies to fixed-step evaluation only")
+    if args.seeds is not None and (args.episodes is not None or args.seed is not None):
+        raise ValueError("--seeds replaces --episodes and --seed")
+    from .episodes import evaluate_checkpoint
+
+    seeds = args.seeds
+    if seeds is None:
+        seeds = range(first, first + args.episodes)
+    cap = args.max_episode_steps
+    return evaluate_checkpoint(
+        target,
+        args.checkpoint,
+        seeds,
+        max_steps=DEFAULT_EPISODE_STEPS if cap is None else cap,
+    )
 
 
 def main(argv=None):
@@ -36,8 +68,22 @@ def main(argv=None):
     play = commands.add_parser("play", help="evaluate a saved policy")
     play.add_argument("checkpoint", type=Path)
     play.add_argument("--target", help="override the target saved in params.json")
-    play.add_argument("--seed", type=int, default=0)
-    play.add_argument("--steps", type=int, default=1000)
+    play.add_argument("--seed", type=int, help="first reset seed (default: 0)")
+    play.add_argument(
+        "--steps", type=int, help="fixed step budget across episodes (default: 1000)"
+    )
+    play.add_argument(
+        "--episodes", type=int, help="run N complete episodes on seeds from --seed"
+    )
+    play.add_argument(
+        "--seeds", type=seed_list, help="run one complete episode per seed, as 100,101"
+    )
+    play.add_argument(
+        "--max-episode-steps",
+        type=int,
+        help=f"step cap per episode (default: {DEFAULT_EPISODE_STEPS})",
+    )
+    play.add_argument("--output", type=Path, help="also write the JSON report here")
     commands.add_parser("envs", help="list installed local environments")
     serve = commands.add_parser(
         "serve",
@@ -149,22 +195,15 @@ def main(argv=None):
             for cfg in runs:
                 print(train(cfg))
         else:
-            from .training import evaluate
-
             evaluation_target = (
                 args.target
                 or target
                 or read_object(args.checkpoint.parent / "params.json")["target"]
             )
-            print(
-                json.dumps(
-                    evaluate(
-                        evaluation_target,
-                        args.checkpoint,
-                        seed=args.seed,
-                        steps=args.steps,
-                    )
-                )
-            )
+            report = play_policy(evaluation_target, args)
+            print(json.dumps(report))
+            if args.output:
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                args.output.write_text(json.dumps(report, indent=2) + "\n")
     except (OSError, ValueError, TypeError, KeyError) as error:
         parser.error(str(error))
