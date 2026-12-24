@@ -65,16 +65,14 @@ def place_commands(host):
 
 
 def run_episode(host, task, plan, *, seed):
-    """Run one open-loop episode to its step limit and return the host's verdict."""
+    """Run open-loop commands until the host verifies the task or they run out."""
     host.select_task({"task": task})
     host.reset(seed=seed)
-    commands = plan(host)
-    ended = False
-    while not ended:
-        # The host switches tasks only after an episode ends, so hold the last command.
-        command = commands[min(host.step_count, len(commands) - 1)]
+    for command in plan(host):
         _, _, terminated, truncated, _ = host.step(command)
-        ended = terminated or truncated
+        if host.verified or terminated or truncated:
+            break
+    host.end_episode()
     return host.last_verified
 
 
