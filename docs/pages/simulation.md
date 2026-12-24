@@ -67,11 +67,18 @@ python -m vuer_env.transport.shm_server example/counter-v0 --socket /run/vuer/si
 
 Requests and replies use the same messages as the WebSocket service. Array observations do not pass through the socket. The server writes every `Box` leaf of the observation into a memory file that it shares with the client once, when the client connects. The client maps it read-only. A 480×640 RGB image therefore needs no encoding or copy through the socket.
 
-By default each `reset` and `step` returns copies of the arrays, as with the other targets. Pass `copy=False` to receive read-only views of the shared buffer instead. A view changes on the next `reset` or `step`, so copy anything that you keep.
+By default each `reset` and `step` returns writable copies of the arrays. They remain valid after the environment closes, so you can record demonstrations, keep a replay history or move a policy from a WebSocket target without changing it.
+
+If the copy is a measured bottleneck, pass `copy=False` to `make()` or `await aio.make()`. You then receive read-only views of the shared arrays. Finish reading each observation before calling `step()`, `reset()` or `close()`, because the next frame reuses the same memory.
 
 ```python
-env = make("shm:///run/vuer/sim.sock", copy=False)
+with make("shm:///run/vuer/sim.sock", copy=False) as env:
+    obs, _ = env.reset(seed=100)
+    saved_rgb = obs["rgb"].copy()  # keep this frame
+    obs, *_ = env.step(env.action_space.sample())
 ```
+
+Copy each array that you keep. Copying the outer dictionary alone still shares its arrays.
 
 To connect two containers, mount the same host directory into both and run both as the same user. The server creates the socket with mode `0600`.
 
