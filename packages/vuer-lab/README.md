@@ -153,6 +153,55 @@ of the saved policy. The simulator uses `VUER_ENV_TOKEN` at connection time.
 For a bundle-backed run, include the pinned `bundle_ref` and the resolved
 `scene_config` in the training JSON to preserve its simulation provenance.
 
+## Resuming a run
+
+A run that crashed, or that finished and needs a larger budget, continues in a
+new child run. The parent's files are not changed.
+
+```sh
+vuer-lab train run.json --resume "runs/baseline/env/seed-7/<id>/checkpoints/step-2400.train.pt"
+```
+
+Pass the parent's own config or its `params.json`. If that config sets `output`,
+add `--output <new directory>`. If it sets `run_suffix` to `""` and logs to Dash,
+set the suffix to `"{id}"`. From Python, set `resume` in the config.
+
+Every `checkpoint_interval` policy updates (50 by default), a run writes two files:
+
+- `step-<step>.pt` holds the policy only, like `policy.pt`. Use it for `play`.
+- `step-<step>.train.pt` also holds the optimizer with its adaptive learning
+  rate, the counters, recent episode statistics and PyTorch random state.
+  Only this file can be resumed. One is also written at the last step.
+
+Work after the last checkpoint is lost in a crash. Setting `checkpoint_interval`
+to `0` writes neither file, so that run cannot be resumed.
+
+The child continues from the parent's step. `total_steps` is the absolute budget,
+including the parent's steps. `params.json` and Dash record the checkpoint's path,
+step and SHA-256 under `parent`. Training stops with an error if the checkpoint is
+corrupt or incomplete, if the parent already reached the budget, or if the settings
+do not match. You always name the checkpoint; Vuer Lab never picks one for you.
+
+A child may change `total_steps`, `checkpoint_interval`, the `eval_*` settings,
+`device`, `experiment`, `output`, and the run ID and Dash settings. All other
+settings must match, including `seed`, `num_envs`, `learning_rate` and the network.
+A `ws://`, `wss://` or `shm://` address may change because a service can move, so
+check that it serves the same task: only the spaces are compared.
+
+**Environments restart.** The environment API does not expose simulator state, so
+every environment resets on resume and unfinished episodes are dropped. A resumed
+run is therefore not generally identical to an uninterrupted one. Environment `i`
+resets with a new seed derived from the run seed and the resume step, plus `i`.
+This avoids replaying the parent's first episodes, and resuming the same checkpoint
+twice uses the same seeds. Moving between CPU and CUDA also changes the random
+sequence.
+
+A custom algorithm can be resumed if it implements `state_dict` and
+`load_state_dict`. Without them it still trains, but resuming it is an error.
+
+Resume reads local checkpoints only. Finding a parent run in DreamLake Dash is not
+supported yet, and training checkpoints are not uploaded there.
+
 ## Serving a task
 
 Install the task provider and both packages on the simulation machine. Set

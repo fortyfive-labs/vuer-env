@@ -53,6 +53,8 @@ class Training:
     dash_root: str = ""
     bundle_ref: str = ""
     scene_config: dict | None = None
+    resume: str = ""
+    parent: dict | None = None
 
 
 def is_remote(target: str) -> bool:
@@ -195,6 +197,7 @@ def configured(
         "bundle_ref",
         "run_suffix",
         "generated_run_id",
+        "resume",
     ):
         if not isinstance(getattr(cfg, name), str):
             raise TypeError(f"{name} must be a string")
@@ -235,6 +238,8 @@ def configured(
         raise ValueError("dash_root requires dash_prefix")
     if cfg.scene_config is not None and not isinstance(cfg.scene_config, dict):
         raise ValueError("scene_config must be a JSON object")
+    if cfg.parent is not None and not isinstance(cfg.parent, dict):
+        raise ValueError("parent is recorded by training. Set resume to a checkpoint")
     if type(cfg.eval_steps) is not int or cfg.eval_steps < 0:
         raise ValueError("eval_steps must be a non-negative integer")
     if cfg.eval_seed is not None and (

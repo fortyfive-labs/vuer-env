@@ -54,6 +54,12 @@ def main(argv=None):
     parser.add_argument("--task", help="select a task from the bundle")
     commands = parser.add_subparsers(dest="command", required=True)
     train_parser = commands.add_parser("train", help="train one policy")
+    train_parser.add_argument(
+        "--resume",
+        metavar="CHECKPOINT",
+        help="continue from a step-<step>.train.pt checkpoint in a new run",
+    )
+    train_parser.add_argument("--output", help="override the output directory")
     train_parser.add_argument("config", type=Path)
     sweep_parser = commands.add_parser(
         "sweep", help="generate a Cartesian sweep as JSONL"
@@ -152,7 +158,17 @@ def main(argv=None):
         elif args.command == "train":
             from .training import train
 
-            print(train(configured(training_values(args.config), source=args.config)))
+            values = training_values(args.config)
+            if args.output:
+                values["output"] = args.output
+            if args.resume:
+                values["resume"] = args.resume
+            if args.resume and values.get("generated_run_id"):
+                # The parent's params.json: keep its settings under a fresh run ID.
+                cfg = launch_config(values)
+            else:
+                cfg = configured(values, source=args.config)
+            print(train(cfg))
         elif args.command == "sweep":
             plan = sweep(
                 training_values(args.config), read_object(args.axes), source=args.config
