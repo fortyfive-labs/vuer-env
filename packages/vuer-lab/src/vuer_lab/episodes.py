@@ -30,6 +30,12 @@ def episode_success(info: Mapping) -> bool | None:
     return bool(value)
 
 
+def _verdict(env, info) -> bool | None:
+    """Prefer the host's private verdict, which a ``TaskHost`` keeps out of ``info``."""
+    verified = getattr(getattr(env, "unwrapped", env), "last_verified", None)
+    return verified if isinstance(verified, bool) else episode_success(info)
+
+
 def run_seed(env, act: Callable, seed: int, max_steps: int) -> dict:
     """Run one episode until it terminates, truncates, or uses ``max_steps``."""
     observation, _ = env.reset(seed=seed)
@@ -48,7 +54,7 @@ def run_seed(env, act: Callable, seed: int, max_steps: int) -> dict:
         "terminated": bool(terminated),
         "truncated": bool(truncated),
         "step_capped": not ended,
-        "success": episode_success(info) if ended else None,
+        "success": _verdict(env, info) if ended else None,
     }
 
 
