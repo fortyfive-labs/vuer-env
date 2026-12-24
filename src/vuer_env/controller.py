@@ -190,22 +190,22 @@ class _ControllerLogic(Layer):
 
     # ------------------------------------------------------------ loop pieces
 
-    def _window_observation(self, observation):
-        # The next inner tick can overwrite a borrowed frame before observe()
-        # receives the completed window.
+    def _owned(self, value):
+        # The next inner tick overwrites borrowed observation arrays. Copy the
+        # window's frames, and commands that may hold a measured position.
         if getattr(self.unwrapped, "borrows_observations", False):
-            return deepcopy(observation)
-        return observation
+            return deepcopy(value)
+        return value
 
     def _after_reset(self, inner_obs, info):
         self._inner_obs = inner_obs
-        self._command = dict(self.initial_command(inner_obs))
+        self._command = dict(self._owned(self.initial_command(inner_obs)))
         self._ticks_since_command = 0
         self._carry_s = 0.0
         self.outer_step_count = 0
         self.inner_step_count = 0
         self.on_reset(inner_obs, info)
-        window = ControlWindow(observations=[self._window_observation(inner_obs)], infos=[info])
+        window = ControlWindow(observations=[self._owned(inner_obs)], infos=[info])
         return self.observe(inner_obs, window), {"levels": [info]}
 
     def _accept_command(self, action, modes) -> None:
@@ -217,7 +217,7 @@ class _ControllerLogic(Layer):
         if action:
             if not self.action_space.contains(action):
                 raise ValueError(f"Command not in the action space: {action!r}")
-            self._command = {**(self._command or {}), **_as_dict(action)}
+            self._command = {**(self._command or {}), **self._owned(_as_dict(action))}
             self._ticks_since_command = 0
 
     def _ticks_for(self, dt: float | None) -> int:
@@ -239,7 +239,7 @@ class _ControllerLogic(Layer):
         ):
             safe = self.safe_command(self._inner_obs)
             if safe is not None:
-                self._command = {**self._command, **safe}
+                self._command = {**self._command, **self._owned(safe)}
         return self.control(self._command, self._inner_obs)
 
     def _end_tick(self, inner_action, result) -> InnerTick:
@@ -252,7 +252,7 @@ class _ControllerLogic(Layer):
     def _record(self, window: ControlWindow, tick: InnerTick) -> bool:
         """Add one tick to the outer step; return True when the outer step must end."""
         window.actions.append(tick.action)
-        window.observations.append(self._window_observation(tick.observation))
+        window.observations.append(self._owned(tick.observation))
         window.infos.append(tick.info)
         return tick.terminated or tick.truncated
 

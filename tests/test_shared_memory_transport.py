@@ -10,6 +10,7 @@ import numpy as np
 
 from vuer_env import Env, EnvSpec, aio, make, registry
 from vuer_env.controller import AsyncControllerEnv
+from vuer_env.occupancy import OccupancyMapWrapper
 from vuer_env.protocol import RemoteError
 from vuer_env.spaces import Box, Dict, Discrete
 from vuer_env.transport.server import serve_simulation
@@ -130,13 +131,13 @@ class SharedMemoryTransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(shared, expected)
         self.assertEqual(rows, expected)
 
-    async def test_owned_images_match_in_process_run_after_close(self):
+    async def test_default_images_match_in_process_run_after_close(self):
         env_id = "test/shm-camera-v0"
         with make(env_id) as local:
             expected = [local.reset(seed=7)[0]]
             expected += [local.step(np.array([0.1, -0.2], dtype=np.float32))[0] for _ in range(3)]
         async with serve_shared_memory(env_id, self.path):
-            async with await aio.make(self.target, copy=True) as env:
+            async with await aio.make(self.target) as env:
                 received = [(await env.reset(seed=7))[0]]
                 for _ in range(3):
                     received.append((await env.step(np.array([0.1, -0.2], dtype=np.float32)))[0])
@@ -148,9 +149,9 @@ class SharedMemoryTransportTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(got["image"].flags.writeable)
             self.assertEqual(got["count"], want["count"])
 
-    async def test_default_views_are_read_only_and_reused(self):
+    async def test_borrowed_views_are_read_only_and_reused(self):
         async with serve_shared_memory("test/shm-camera-v0", self.path):
-            async with await aio.make(self.target) as env:
+            async with await aio.make(self.target, copy=False) as env:
                 first, _ = await env.reset(seed=1)
                 self.assertFalse(first["image"].flags.writeable)
                 with self.assertRaises(ValueError):
@@ -165,16 +166,16 @@ class SharedMemoryTransportTests(unittest.IsolatedAsyncioTestCase):
                 await env.reset(seed=1)
                 np.testing.assert_array_equal(first["image"], before)
 
-    async def test_sync_default_and_owned_arrays(self):
+    async def test_sync_borrowed_and_default_arrays(self):
         def check_sync():
-            with make(self.target) as env:
+            with make(self.target, copy=False) as env:
                 first, _ = env.reset(seed=2)
                 saved = first.copy()
                 second, *_ = env.step(np.array([0.5]))
                 self.assertFalse(first.flags.writeable)
                 self.assertTrue(np.shares_memory(first, second))
                 self.assertFalse(np.array_equal(first, saved))
-            with make(self.target, copy=True) as env:
+            with make(self.target) as env:
                 first, _ = env.reset(seed=2)
                 second, *_ = env.step(np.array([0.5]))
                 env.reset(seed=7)
@@ -211,13 +212,85 @@ class SharedMemoryTransportTests(unittest.IsolatedAsyncioTestCase):
                 return inner_obs
 
         async with serve_shared_memory("test/shm-sim-v0", self.path):
-            async with await aio.make(self.target) as inner:
+            async with await aio.make(self.target, copy=False) as inner:
                 env = Controller(inner, rate_hz=10, inner_rate_hz=20)
                 await env.reset(seed=0)
                 await env.step({})
                 frames = env.window.observations
                 await env.step({})
                 np.testing.assert_array_equal(frames, [[0.25], [0.5]])
+
+    async def test_controller_holds_the_command_it_was_given(self):
+        class Hold(AsyncControllerEnv):
+            action_space = Dict({"arm": Box(-1, 1, shape=(1,))}, required=False)
+            safe = False
+
+            def initial_command(self, inner_obs):
+                return {"arm": inner_obs}
+
+            def safe_command(self, inner_obs):
+                return {"arm": inner_obs} if self.safe else None
+
+            def control(self, command, inner_obs):
+                self.held.append(float(command["arm"][0]))
+                return np.array([0.25], dtype=np.float32)
+
+        async with serve_shared_memory("test/shm-sim-v0", self.path):
+            async with await aio.make(self.target, copy=False) as inner:
+                env = Hold(inner, rate_hz=10, inner_rate_hz=20, command_timeout_s=None)
+                env.held = []
+                obs, _ = await env.reset(seed=0)
+                await env.step({})
+                self.assertEqual(env.held, [0.0, 0.0])
+                env.held.clear()
+                await env.step({"arm": obs})  # A policy may return part of its observation.
+                self.assertEqual(env.held, [0.5, 0.5])
+                env.held.clear()
+                env.safe, env.command_timeout_ticks = True, 2
+                await env.step({})
+                env.command_timeout_ticks = None
+                await env.step({})
+                self.assertEqual(len(set(env.held[1:])), 1)
+
+    async def test_occupancy_map_integrates_every_borrowed_scan(self):
+        class Lidar(Simulation):
+            observation_space = Dict(
+                {
+                    "lidars": Dict({"front": Box(-9, 9, (8, 3), np.float64)}),
+                    "stamps": Dict({"front": Box(0, 9, (), np.float64)}),
+                    "odometry": Dict({"pose": Box(-9, 9, (3,), np.float64)}),
+                }
+            )
+
+            def _frame(self):
+                angles = np.linspace(0, 6, 8)
+                scan = np.c_[3 * np.cos(angles), 3 * np.sin(angles), np.ones(8)]
+                pose = np.array([self.ticks * 0.1, 0.0, 0.0])
+                return {
+                    "lidars": {"front": scan},
+                    "stamps": {"front": np.float64(self.ticks * 0.1)},
+                    "odometry": {"pose": pose},
+                }
+
+            def reset(self, *, seed=None, options=None):
+                self.ticks = 0
+                return self._frame(), {}
+
+            def step(self, action, *, modes=None, dt=None):
+                self.ticks += 1
+                return self._frame(), 0.0, False, False, {}
+
+        def scans():
+            env = make(self.target, copy=False)
+            with OccupancyMapWrapper(env, {"front": np.eye(4)}, pose="odometry") as mapped:
+                mapped.reset()
+                for _ in range(5):
+                    mapped.step(np.array([0.0], dtype=np.float32))
+                return mapped.mapper.scans
+
+        registry.register("test/shm-lidar-v0", Lidar)
+        async with serve_shared_memory("test/shm-lidar-v0", self.path):
+            self.assertEqual(await asyncio.to_thread(scans), 6)
 
     async def test_token_and_client_limit(self):
         async with serve_shared_memory("test/shm-sim-v0", self.path, token="secret"):

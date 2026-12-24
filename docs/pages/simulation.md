@@ -67,19 +67,18 @@ python -m vuer_env.transport.shm_server example/counter-v0 --socket /run/vuer/si
 
 Requests and replies use the same messages as the WebSocket service. Array observations do not pass through the socket. The server writes every `Box` leaf of the observation into a memory file that it shares with the client once, when the client connects. The client maps it read-only. A 480×640 RGB image therefore needs no encoding or copy through the socket.
 
-**Use the current frame or keep a snapshot.** For `shm://`, both `make()` and `await aio.make()` now return read-only views of the shared arrays by default (`copy=False`). This avoids a second image copy for immediate inference. Finish reading each observation before calling `step()`, `reset()` or `close()`. The next frame reuses the same memory.
+By default each `reset` and `step` returns writable copies of the arrays. They remain valid after the environment closes, so you can record demonstrations, keep a replay history or move a policy from a WebSocket target without changing it.
 
-Pass `copy=True` if you record demonstrations, keep a replay history, change observations in place or send frames to a background worker. Each call then returns writable arrays that remain valid after the environment closes.
+If the copy is a measured bottleneck, pass `copy=False` to `make()` or `await aio.make()`. You then receive read-only views of the shared arrays. Finish reading each observation before calling `step()`, `reset()` or `close()`, because the next frame reuses the same memory.
 
 ```python
-with make("shm:///run/vuer/sim.sock", copy=True) as env:
-    first, _ = env.reset(seed=100)
-    second, *_ = env.step(env.action_space.sample())
-
-frames = [first, second]
+with make("shm:///run/vuer/sim.sock", copy=False) as env:
+    obs, _ = env.reset(seed=100)
+    saved_rgb = obs["rgb"].copy()  # keep this frame
+    obs, *_ = env.step(env.action_space.sample())
 ```
 
-To keep just one field, copy that array before advancing the simulation, for example `saved_rgb = obs["rgb"].copy()` on a task with an RGB camera. Copying the outer dictionary alone still shares its arrays. Local and WebSocket targets keep their existing behavior.
+Copy each array that you keep. Copying the outer dictionary alone still shares its arrays.
 
 To connect two containers, mount the same host directory into both and run both as the same user. The server creates the socket with mode `0600`.
 

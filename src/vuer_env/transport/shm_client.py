@@ -5,9 +5,10 @@
 Both behave like the WebSocket clients: the same spec, spaces, reset, step and
 errors, and a failed or timed-out request closes the env without a retry.
 
-By default, array observations are borrowed read-only views of the server's
-buffer. Finish reading them before the next ``reset``, ``step`` or ``close``.
-Use ``copy=True`` for owned, writable arrays that you can keep.
+By default each reply returns new, writable arrays that you can keep, as the
+WebSocket clients do. With ``copy=False`` the arrays are borrowed read-only views
+of the server's buffer. Finish reading them before the next ``reset``, ``step``
+or ``close``.
 """
 
 import asyncio
@@ -277,7 +278,7 @@ class AsyncSharedMemoryEnv(_Base, AsyncEnv):
         return self
 
 
-def connect(target, *, token=None, timeout=2.0, copy=False):
+def connect(target, *, token=None, timeout=2.0, copy=True):
     """Blocking client for ``shm:///path/to/socket``."""
     if timeout <= 0:
         raise ValueError("timeout must be positive")
@@ -285,7 +286,7 @@ def connect(target, *, token=None, timeout=2.0, copy=False):
     return SharedMemoryEnv(handshake, timeout=timeout, copy=copy)
 
 
-async def connect_async(target, *, token=None, timeout=2.0, copy=False):
+async def connect_async(target, *, token=None, timeout=2.0, copy=True):
     """Async client for ``shm:///path/to/socket``."""
     if timeout <= 0:
         raise ValueError("timeout must be positive")

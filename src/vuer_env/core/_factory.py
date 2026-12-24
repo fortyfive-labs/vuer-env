@@ -67,8 +67,7 @@ def make(target=None, *, token=None, timeout=None, **overrides):
     (``timeout`` in seconds, default 2) and returns ``RobotEnv``.
     ``make("shm:///run/vuer-env/sim.sock")`` connects to a shared-memory server
     (``vuer_env.transport.shm_server``; ``token`` only if it requires one,
-    borrowed read-only arrays by default, ``copy=True`` to keep a snapshot).
-    All return an ``Env``.
+    ``copy=False`` for read-only observation views). All return an ``Env``.
     No robot SDK or motion is initialized.
 
     Omit the target to use VUER_ENV_URI or VUER_ENV_KEY (DL_ENV_ aliases
