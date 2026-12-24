@@ -57,6 +57,40 @@ vuer-lab sweep run.json axes.json > plan.jsonl
 vuer-lab launch plan.jsonl
 ```
 
+`launch` and `sweep --run` train each trial in its own process, so a crash,
+including a simulator segfault or an out-of-memory kill, ends only that trial.
+Trials run one at a time unless you set `--jobs N`. Before raising N, check how
+many clients the simulation accepts: a `ws://` or `shm://` server takes one
+unless it was started with a higher `--max-clients`, and each shared-memory
+trial uses `num_envs` of them. Local trials share the machine's memory and GPU.
+
+```sh
+vuer-lab launch plan.jsonl --jobs 4
+vuer-lab launch plan.jsonl --rerun-failed
+```
+
+- Standard output has one checkpoint path per successful trial, in the order
+  they finish. Progress and a summary go to standard error. The exit code is 0
+  if every trial succeeded, 1 if any did not, and 128 plus the signal number
+  after an interrupt (130 for Ctrl-C).
+- `plan.results.jsonl`, beside the plan, gets one JSON line when a trial starts
+  and one when it ends. Each has the status, output and log paths, exit code or
+  signal, error, and duration. The last line for a trial is its current state.
+  Use `--results` to put the file elsewhere.
+- Each trial's output is saved in `<output>.log`, next to its run directory.
+  Values of environment variables whose names end in `TOKEN`, `SECRET`,
+  `PASSWORD`, `API_KEY`, or `ACCESS_KEY` are replaced with `[redacted]`.
+- `--rerun-failed` runs every trial whose latest status is not `succeeded`,
+  including interrupted ones. It recognizes a trial by its line in the plan, so
+  keep the plan unchanged. Retries never reuse a run directory: they get a
+  fresh ID, or an added suffix when the plan sets a fixed path that was used.
+- Ctrl-C lets running trials close for up to 10 seconds, then kills them. Press
+  it again to kill them at once.
+
+`sweep --run` saves its plan beside the runs. If any trial does not succeed, it
+prints the `launch --rerun-failed` command for that plan. Repeat `--bundle` and
+`--task` when you retry. Launching trials needs a POSIX system such as Linux.
+
 The saved plan contains the resolved local and Dash locations for every trial.
 One launcher can consume plans from different experiments. An experiment
 entrypoint can build its own plan with `sweep(config, axes, source=__file__)`
