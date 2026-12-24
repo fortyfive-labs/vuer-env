@@ -136,7 +136,10 @@ class TaskHost(ManagerBasedRLEnv):
 
     def select_task(self, config):
         if self._closed or not self._needs_reset:
-            raise RuntimeError("Select a task between episodes on an open host")
+            raise RuntimeError(
+                "Select a task between episodes on an open host. "
+                "Call end_episode() to stop the current one"
+            )
         name = _selection(config)
         provider = self._registry._providers.get(name)
         if provider is None:
@@ -165,6 +168,15 @@ class TaskHost(ManagerBasedRLEnv):
         self.commands.clear()
         self.verified = False
 
+    def end_episode(self):
+        """Stop the current episode, so the host can select a task or reset.
+
+        Both verdicts stay readable. Further steps fail until the next reset.
+        """
+        if self._closed:
+            raise RuntimeError("Environment is closed")
+        self._needs_reset = True
+
     def reset(self, *, seed=None, options=None):
         self._needs_reset = True
         self.verified = False
@@ -177,13 +189,19 @@ class TaskHost(ManagerBasedRLEnv):
         return result
 
     def step(self, action, *, modes=None, dt=None):
-        self.last_verified = None
-        result = super().step(action, modes=modes, dt=dt)
+        ready = not self._needs_reset
+        try:
+            result = super().step(action, modes=modes, dt=dt)
+        except Exception:
+            # A rejected step leaves the scene and its verdicts as they were.
+            if ready and self._needs_reset:
+                self.verified, self.last_verified = False, None
+            raise
         try:
             self.verified = bool(self._verifier.check(self.scene))
         except Exception:
             self._needs_reset = True
-            self.verified = False
+            self.verified, self.last_verified = False, None
             raise
         self.last_verified = self.verified
         return result

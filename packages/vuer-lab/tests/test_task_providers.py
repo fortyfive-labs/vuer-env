@@ -192,6 +192,38 @@ class ProviderTests(unittest.TestCase):
         for item in info["env_infos"]:
             self.assertFalse({"success", "verified", "last_verified"} & item.keys())
 
+    def test_host_can_end_an_episode_early(self):
+        host = self.make({"task": "cube_lift"})
+        host.reset()
+        self.scene.entities["cube"].position_m[2] = 0.36
+        while not host.verified:
+            host.step([0.0])
+        self.assertLess(host.step_count, self.scene.config.episode_steps)
+        with self.assertRaisesRegex(RuntimeError, "end_episode"):
+            host.select_task({"task": "pick_place"})
+        host.end_episode()
+        host.end_episode()
+        self.assertTrue(host.verified)
+        with self.assertRaisesRegex(RuntimeError, "Reset"):
+            host.step([0.0])
+        host.select_task({"task": "pick_place"})
+        self.assertEqual((host.verified, host.last_verified), (False, True))
+        with self.assertRaisesRegex(RuntimeError, "Reset"):
+            host.step([0.0])
+        host.reset()
+        host.step([0.0])
+        self.assertIs(host.last_verified, False)
+        with self.assertRaisesRegex(ValueError, "Action"):
+            host.step([5.0])
+        self.assertIs(host.last_verified, False)
+        with patch.object(self.scene, "step", side_effect=OSError("simulator")):
+            with self.assertRaises(OSError):
+                host.step([0.0])
+        self.assertIsNone(host.last_verified)
+        host.close()
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            host.end_episode()
+
     def test_host_supplies_thresholds(self):
         self.tasks.register("short_lift", cube_lift())
         with self.assertRaisesRegex(ValueError, "host verifier"):

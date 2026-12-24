@@ -324,7 +324,8 @@ def make_host(scene, joint_space):
 
 Call `host.select_task("pick_place.yaml")` between episodes,
 then `host.reset(seed=42)`. The same host, robot spaces and scene stay open.
-Close the host when done. It owns the scene.
+To switch before the step limit, for example once `host.verified` is true, call
+`host.end_episode()` first. Close the host when done. It owns the scene.
 
 | Component | Contract |
 |---|---|
