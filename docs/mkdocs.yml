@@ -10,7 +10,7 @@ theme:
   font: false
   palette:
     scheme: default
-    primary: teal
+    primary: indigo
   features:
     - content.code.copy
 nav:
@@ -19,6 +19,7 @@ nav:
   - Coordinate robots: robot-clocks.md
   - Run locally or remotely: simulation.md
   - Run one policy episode: rollout.md
+  - Depth cameras in Vuer Lab: depth-camera.md
   - Bundles:
       - Bundle (default): bundles.md
       - Python package bundles: python-bundles.md

@@ -113,6 +113,10 @@ The runner includes a native PPO algorithm and accepts an alternate on-policy op
 dictionaries of continuous Box actions. Observations are flattened before being
 passed to the policy. Runs save the resolved parameters and trained policy locally.
 
+## Depth cameras
+
+[Keep depth consistent across capture and replay](../../docs/pages/depth-camera.md). Compare the five Unity encodings and check which measurement your policy receives.
+
 ## Evaluating complete episodes
 
 ```sh
