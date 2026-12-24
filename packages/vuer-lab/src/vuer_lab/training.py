@@ -1,7 +1,6 @@
 """On-policy collection and evaluation through the environment contracts."""
 
 import json
-import os
 from collections import deque
 from contextlib import ExitStack, nullcontext
 from copy import copy
@@ -14,6 +13,7 @@ from typing import Protocol
 import numpy as np
 import torch
 from vuer_env import make, registry
+from vuer_env.core._factory import _connection_defaults, _env_setting
 
 from .algorithms import PPO
 from .config import (
@@ -51,12 +51,14 @@ def open_env(target):
     remote, shared = is_remote(target), is_shared_memory(target)
     token = None
     if remote or shared:
-        uri = os.environ.get("VUER_ENV_URI") or os.environ.get("DL_ENV_URI")
-        token = os.environ.get("VUER_ENV_TOKEN") or os.environ.get("DL_ENV_TOKEN")
-        if token and uri and uri != target:
-            raise ValueError(
-                "The configured token belongs to a different environment URI"
-            )
+        uri, token = _env_setting("URI"), _env_setting("TOKEN")
+        if token and uri:
+            if uri != target:
+                raise ValueError(
+                    "The configured token belongs to a different environment URI"
+                )
+            # Each prefix's token goes only to its own URI, as in vuer_env.make().
+            token = _connection_defaults(target, None)[1]
     if remote and not token:
         raise ValueError(
             "Set VUER_ENV_TOKEN or DL_ENV_TOKEN when connecting to a remote simulator"

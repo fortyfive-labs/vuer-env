@@ -114,12 +114,15 @@ class TargetTests(unittest.IsolatedAsyncioTestCase):
     async def test_shared_memory_token_comes_from_the_environment(self):
         target = f"shm://{self.socket}"
         async with serve_shared_memory(ENV_ID, self.socket, token="secret"):
-            for primary, fallback in (("secret", "other"), ("", "secret")):
+            for primary, fallback, fallback_uri in (
+                ("secret", "other", "shm:///other"),
+                ("", "secret", ""),
+            ):
                 values = {
                     "VUER_ENV_TOKEN": primary,
                     "DL_ENV_TOKEN": fallback,
                     "VUER_ENV_URI": target,
-                    "DL_ENV_URI": "shm:///other",
+                    "DL_ENV_URI": fallback_uri,
                 }
                 with patch.dict(os.environ, values):
                     env = await asyncio.to_thread(open_env, target)
@@ -143,6 +146,20 @@ class TargetTests(unittest.IsolatedAsyncioTestCase):
                     ):
                         open_env(target)
                 make.assert_not_called()
+
+    def test_token_set_beside_another_uri_is_not_used(self):
+        settings = {
+            "VUER_ENV_URI": "wss://service/env",
+            "DL_ENV_URI": "wss://production/env",
+            "DL_ENV_TOKEN": "production",
+        }
+        with (
+            patch.dict(os.environ, settings, clear=True),
+            patch("vuer_lab.training.make") as make,
+        ):
+            with self.assertRaisesRegex(ValueError, "Set VUER_ENV_TOKEN"):
+                open_env("wss://service/env")
+            make.assert_not_called()
 
     def test_only_network_targets_are_limited_to_one_environment(self):
         cfg = self.training(f"shm://{self.socket}", num_envs=2, output="")
