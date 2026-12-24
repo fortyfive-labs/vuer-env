@@ -17,8 +17,15 @@ import torch
 from vuer_env import make, registry
 
 from .algorithms import PPO
-from .config import Training, configured, is_remote, is_shared_memory
-from .dash import open_run, start_run
+from .config import (
+    Training,
+    configured,
+    episode_seeds,
+    first_eval_seed,
+    is_remote,
+    is_shared_memory,
+)
+from .dash import log_episodes, open_run, start_run
 from .policy import ActorCritic, action_to_env, observation_groups, space_signature
 from .resume import (
     check_settings,
@@ -282,17 +289,12 @@ def train(cfg: Training, *, algorithm_factory=PPO) -> Path:
             run.files("checkpoints").upload(
                 str(upload), to=checkpoint.name, tags=["policy"]
             )
+        report = {}
         if cfg.eval_steps:
-            seed = (
-                cfg.eval_seed
-                if cfg.eval_seed is not None
-                else (cfg.seed + cfg.num_envs) % 2**32
-            )
+            seed = first_eval_seed(cfg)
             summary = evaluate(cfg.target, checkpoint, seed=seed, steps=cfg.eval_steps)
             summary["seed"] = seed
-            (run_dir / "evaluation.json").write_text(
-                json.dumps(summary, indent=2) + "\n"
-            )
+            report.update(summary)
             if run is not None:
                 run.metrics("eval").log(
                     global_step=global_step,
@@ -300,7 +302,21 @@ def train(cfg: Training, *, algorithm_factory=PPO) -> Path:
                     episodes=summary["episodes"],
                     steps=summary["steps"],
                 )
-                run.files("reports").save_json(summary, to="evaluation.json")
+        if seeds := episode_seeds(cfg):
+            from .episodes import evaluate_checkpoint
+
+            episodes = evaluate_checkpoint(
+                cfg.target, checkpoint, seeds, max_steps=cfg.eval_max_episode_steps
+            )
+            report.update(episodes)
+            if run is not None:
+                log_episodes(run, cfg, episodes["summary"], global_step)
+        if report:
+            (run_dir / "evaluation.json").write_text(
+                json.dumps(report, indent=2) + "\n"
+            )
+            if run is not None:
+                run.files("reports").save_json(report, to="evaluation.json")
         if run is not None:
             run.logs.info("Vuer Lab training completed")
     return checkpoint
