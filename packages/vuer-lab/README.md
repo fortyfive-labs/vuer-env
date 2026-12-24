@@ -40,6 +40,10 @@ vuer-lab train run.json
 vuer-lab play "runs/baseline/env/seed-7/<id>/policy.pt" --steps 1000
 ```
 
+`play --steps` sums rewards over a fixed step budget. To compare policies, run
+complete episodes on the same held-out seeds instead; see
+[Evaluating complete episodes](#evaluating-complete-episodes).
+
 By default, local runs live under `runs/<experiment>/<environment>/seed-<seed>/<id>`.
 Each launch creates a fresh ID. Set `run_suffix` to `""` for a baseline whose
 path ends at `seed-<seed>`.
@@ -100,6 +104,36 @@ The runner includes a native PPO algorithm and accepts an alternate on-policy op
 dictionaries of continuous Box actions. Observations are flattened before being
 passed to the policy. Runs save the resolved parameters and trained policy locally.
 
+## Evaluating complete episodes
+
+```sh
+vuer-lab play policy.pt --target my/task-v0 --seeds 100,101,102 --output report.json
+vuer-lab play policy.pt --target my/task-v0 --seed 100 --episodes 50 --max-episode-steps 500
+```
+
+Each seed resets the environment and runs one episode with the policy's
+deterministic actions, until the environment terminates or truncates it. An
+episode that reaches the step cap first (1000 by default) is marked
+`step_capped`. The report lists the return, length, ending and success of every
+seed under `results`, and the aggregates under `summary`. Return and length
+statistics include step-capped episodes, so compare policies with the same seeds
+and cap, and check the `step_capped` count. `return_std` is the population
+standard deviation.
+
+Success comes only from the task. In a `ManagerBasedRLEnv`, add a `success` term
+to its config. Any other environment sets `info["success"]` to `True` or `False`
+on the step that ends the episode. If the key is missing or `None`, or the episode
+was step-capped, success is unknown (`null`). `success_rate` covers the
+`success_known` episodes and is `null` when there are none. It is never inferred
+from the return or from `terminated`.
+
+To run this after training, set `eval_episodes` to a count or `eval_seeds` to an
+explicit list, and optionally `eval_max_episode_steps`. A count starts at
+`eval_seed`, or at the first seed after the training seeds. Seeds that training
+used to reset its environments are rejected. The report is saved as
+`evaluation.json`, and to Dash when enabled. `eval_steps` still runs the
+fixed-step evaluation, and both can be set.
+
 ## Building tasks
 
 `vuer_lab.envs.ManagerBasedRLEnv` assembles named observation, action, reward,
@@ -152,6 +186,55 @@ time. Set `eval_steps` to record a separate fixed-budget evaluation
 of the saved policy. The simulator uses `VUER_ENV_TOKEN` at connection time.
 For a bundle-backed run, include the pinned `bundle_ref` and the resolved
 `scene_config` in the training JSON to preserve its simulation provenance.
+
+## Resuming a run
+
+A run that crashed, or that finished and needs a larger budget, continues in a
+new child run. The parent's files are not changed.
+
+```sh
+vuer-lab train run.json --resume "runs/baseline/env/seed-7/<id>/checkpoints/step-2400.train.pt"
+```
+
+Pass the parent's own config or its `params.json`. If that config sets `output`,
+add `--output <new directory>`. If it sets `run_suffix` to `""` and logs to Dash,
+set the suffix to `"{id}"`. From Python, set `resume` in the config.
+
+Every `checkpoint_interval` policy updates (50 by default), a run writes two files:
+
+- `step-<step>.pt` holds the policy only, like `policy.pt`. Use it for `play`.
+- `step-<step>.train.pt` also holds the optimizer with its adaptive learning
+  rate, the counters, recent episode statistics and PyTorch random state.
+  Only this file can be resumed. One is also written at the last step.
+
+Work after the last checkpoint is lost in a crash. Setting `checkpoint_interval`
+to `0` writes neither file, so that run cannot be resumed.
+
+The child continues from the parent's step. `total_steps` is the absolute budget,
+including the parent's steps. `params.json` and Dash record the checkpoint's path,
+step and SHA-256 under `parent`. Training stops with an error if the checkpoint is
+corrupt or incomplete, if the parent already reached the budget, or if the settings
+do not match. You always name the checkpoint; Vuer Lab never picks one for you.
+
+A child may change `total_steps`, `checkpoint_interval`, the `eval_*` settings,
+`device`, `experiment`, `output`, and the run ID and Dash settings. All other
+settings must match, including `seed`, `num_envs`, `learning_rate` and the network.
+A `ws://`, `wss://` or `shm://` address may change because a service can move, so
+check that it serves the same task: only the spaces are compared.
+
+**Environments restart.** The environment API does not expose simulator state, so
+every environment resets on resume and unfinished episodes are dropped. A resumed
+run is therefore not generally identical to an uninterrupted one. Environment `i`
+resets with a new seed derived from the run seed and the resume step, plus `i`.
+This avoids replaying the parent's first episodes, and resuming the same checkpoint
+twice uses the same seeds. Moving between CPU and CUDA also changes the random
+sequence.
+
+A custom algorithm can be resumed if it implements `state_dict` and
+`load_state_dict`. Without them it still trains, but resuming it is an error.
+
+Resume reads local checkpoints only. Finding a parent run in DreamLake Dash is not
+supported yet, and training checkpoints are not uploaded there.
 
 ## Serving a task
 
@@ -219,8 +302,8 @@ print(rollout(task_id, Path("path/to/policy.pt"), seed=7, device="cpu"))
   requesting the inference callable. The runner validates the checkpoint's
   observation and action spaces against the provider's spaces.
 - Stop at the first termination or truncation. Track the caller's step budget
-  independently. The `play` command reports over a step budget and can reset
-  across multiple episodes.
+  independently. The `play --steps` command reports over a step budget and can
+  reset across multiple episodes.
 
 The backend simulation and the checkpoint's tensor device are independent.
 The example uses CUDA for policy inference when available and accepts
