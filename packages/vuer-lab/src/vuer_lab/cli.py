@@ -7,13 +7,6 @@ from pathlib import Path
 from .config import DEFAULT_EPISODE_STEPS, configured, launch_config, sweep
 
 
-def read_object(path):
-    values = json.loads(path.read_text())
-    if not isinstance(values, dict):
-        raise TypeError(f"Expected a JSON object in {path}")
-    return values
-
-
 def seed_list(text):
     return [int(part) for part in text.split(",")]
 
@@ -44,6 +37,13 @@ def play_policy(target, args):
         seeds,
         max_steps=DEFAULT_EPISODE_STEPS if cap is None else cap,
     )
+
+
+def read_object(path):
+    values = json.loads(path.read_text())
+    if not isinstance(values, dict):
+        raise TypeError(f"Expected a JSON object in {path}")
+    return values
 
 
 def main(argv=None):

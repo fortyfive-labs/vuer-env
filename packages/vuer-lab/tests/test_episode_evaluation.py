@@ -8,13 +8,22 @@ import os
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
 from vuer_lab.cli import main
 from vuer_lab.config import configured, episode_seeds
+from vuer_lab.envs import (
+    ActionTermCfg,
+    ManagerBasedRLEnv,
+    ManagerBasedRLEnvCfg,
+    ManagerTermCfg,
+    ObservationTermCfg,
+)
 from vuer_lab.episodes import episode_success, evaluate_checkpoint, evaluate_episodes
+from vuer_lab.scene import SceneCfg
 from vuer_lab.training import evaluate, train
 
 from vuer_env import Env, EnvSpec, registry
@@ -90,6 +99,37 @@ class EpisodeTests(unittest.TestCase):
         self.assertEqual([r["success"] for r in report["results"]], [None, None])
         self.assertEqual(report["summary"]["success_known"], 0)
         self.assertIsNone(report["summary"]["success_rate"])
+
+    def test_manager_task_reports_its_success_term(self):
+        class Scene:
+            def __init__(self, config):
+                self.ticks = 0
+
+            def reset(self, *, seed, options):
+                self.ticks, self.goal = 0, seed
+
+            def step(self):
+                self.ticks += 1
+
+            def close(self):
+                pass
+
+        space = Box(-1, 1, shape=(1,), dtype=np.float32)
+        ticks = ObservationTermCfg(
+            lambda env: np.array([env.scene.ticks], dtype=np.float32),
+            Box(0, 9, shape=(1,), dtype=np.float32),
+        )
+        cfg = ManagerBasedRLEnvCfg(
+            scene=SceneCfg(Path("model.xml"), 0.01, 1, 3),
+            action_space=space,
+            actions=ActionTermCfg(lambda env, action: None),
+            observations={"actor": {"ticks": ticks}},
+        )
+        goal = ManagerTermCfg(lambda env: env.scene.ticks >= env.scene.goal)
+        for success, expected in ((None, [None, None]), (goal, [True, False])):
+            with ManagerBasedRLEnv(replace(cfg, success=success), Scene) as env:
+                report = evaluate_episodes(env, constant(0), [3, 4])
+            self.assertEqual([e["success"] for e in report["results"]], expected)
 
     def test_rate_covers_known_verdicts_only(self):
         class Partial(Reach):

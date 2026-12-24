@@ -86,8 +86,9 @@ statistics include step-capped episodes, so compare policies with the same seeds
 and cap, and check the `step_capped` count. `return_std` is the population
 standard deviation.
 
-Success comes only from the task. Set `info["success"]` to `True` or `False` on
-the step that ends the episode. If the key is missing or `None`, or the episode
+Success comes only from the task. In a `ManagerBasedRLEnv`, add a `success` term
+to its config. Any other environment sets `info["success"]` to `True` or `False`
+on the step that ends the episode. If the key is missing or `None`, or the episode
 was step-capped, success is unknown (`null`). `success_rate` covers the
 `success_known` episodes and is `null` when there are none. It is never inferred
 from the return or from `terminated`.
