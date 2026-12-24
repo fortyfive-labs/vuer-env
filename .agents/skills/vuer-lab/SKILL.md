@@ -11,10 +11,10 @@ Start with the Vuer Env checkout and read `packages/vuer-lab/README.md` and
 A released wheel might predate the native rollout API.
 
 - For one episode, use the Python example. Set `num_envs=1` and
-  `auto_reset=False` in `load_env_cfg`. Use `VecEnv` and `PolicyRunner` from
-  `vuer_lab.rl`. Step the native simulator and keep `terminated`,
-  `truncated`, and the caller's step budget separate. Pick `device="cpu"`
-  for a CPU smoke test.
+  `auto_reset=False` in `load_env_cfg`. Open it with `vuer_lab.envs.RolloutEnv`,
+  then use `VecEnv` and `PolicyRunner` from `vuer_lab.rl`. Step the native
+  simulator and keep `terminated`, `truncated`, and the caller's step budget
+  separate. Pick `device="cpu"` for a CPU smoke test.
 - For a bundle, install its provider wheel and call `register_bundle` in
   the same process. Use the returned simulator ID, which may differ from the
   bundle reference. Use a Vuer Lab checkpoint with matching spaces.

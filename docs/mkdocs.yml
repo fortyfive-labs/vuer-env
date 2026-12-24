@@ -16,8 +16,12 @@ theme:
 nav:
   - Vuer Env: index.md
   - Environment contract: environment.md
+  - Coordinate robots: robot-clocks.md
   - Run locally or remotely: simulation.md
   - Run one policy episode: rollout.md
+  - Bundles:
+      - Bundle (default): bundles.md
+      - Python package bundles: python-bundles.md
   - Register a provider: providers.md
 markdown_extensions:
   - pymdownx.highlight

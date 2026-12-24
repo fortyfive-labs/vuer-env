@@ -8,6 +8,7 @@ import warnings
 from collections import OrderedDict
 
 from websockets.asyncio.client import connect
+from websockets.uri import parse_uri
 
 from . import spaces
 from .interface import AsyncEnv, EnvSpec
@@ -459,6 +460,21 @@ class AsyncRobotEnv(AsyncEnv):
             self._updates.clear()
 
 
+def _origin(url):
+    parsed = parse_uri(url)
+    return parsed.secure, parsed.host, parsed.port
+
+
+class _SameOriginConnect(connect):
+    """Follow redirects within one origin only: the first message carries the token."""
+
+    def process_redirect(self, exc):
+        redirect = super().process_redirect(exc)
+        if isinstance(redirect, str) and _origin(redirect) != _origin(self.uri):
+            return RemoteError("Refused a redirect to a different server")
+        return redirect
+
+
 async def make(url="ws://127.0.0.1:8767", *, token, timeout=2.0):
     """Connect to a remote env server; the factory behind ``vuer_env.aio.make(url)``.
 
@@ -467,7 +483,7 @@ async def make(url="ws://127.0.0.1:8767", *, token, timeout=2.0):
     """
     if timeout <= 0:
         raise ValueError("timeout must be positive")
-    connection = await connect(
+    connection = await _SameOriginConnect(
         url,
         open_timeout=timeout,
         close_timeout=1,
