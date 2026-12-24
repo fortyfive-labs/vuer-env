@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+import torch
 from test_scene import FakeRuntime
 from vuer_lab.envs import (
     ActionTermCfg,
@@ -24,6 +25,7 @@ from vuer_lab_isaaclab import (
     make_task_vec_env,
     register_task,
 )
+from vuer_lab_isaaclab.scene import CACHED_ARRAYS
 
 from vuer_env import registry
 from vuer_env.spaces import Box
@@ -250,6 +252,71 @@ class CachedRowsTests(unittest.TestCase):
                 rows[0].numpy(value)
                 rows[1].numpy(value)
                 self.assertEqual(Tensor.copies, 4)  # outside cached(): one copy per read
+            finally:
+                envs.close()
+
+    def test_cached_reads_of_computed_tensors_stay_apart(self):
+        free = []  # freed addresses, which the next tensor takes, as on a GPU
+        fresh = iter(range(1, 10_000))
+
+        class Computed:
+            """A tensor whose memory returns to the allocator when it is dropped."""
+
+            def __init__(self, array):
+                self.array, self.shape, self.dtype = array, array.shape, array.dtype
+                self.address = free.pop() if free else next(fresh)
+
+            def __del__(self):
+                free.append(self.address)
+
+            def data_ptr(self):
+                return self.address
+
+            def stride(self):
+                return self.array.strides
+
+            def detach(self):
+                return self
+
+            cpu = detach
+
+            def numpy(self):
+                return self.array.copy()
+
+        with tempfile.TemporaryDirectory() as folder:
+            envs = IsaacLabVecEnv(task(folder), 2, runtime=FakeRuntime())
+            try:
+                with envs.scene.cached():
+                    for value in range(CACHED_ARRAYS + 10):
+                        got = envs.rows[1].scene.numpy(Computed(np.full((2, 3), value)))
+                        np.testing.assert_array_equal(got, [value] * 3)
+                    self.assertLessEqual(len(envs.scene._rows), CACHED_ARRAYS)
+            finally:
+                envs.close()
+
+    def test_cached_keeps_the_scene_arrays_while_terms_compute(self):
+        with tempfile.TemporaryDirectory() as folder:
+            envs = IsaacLabVecEnv(task(folder), 1, runtime=FakeRuntime())
+            try:
+                shared = torch.zeros(1, 3)
+                with envs.scene.cached():
+                    first = envs.scene.rows(shared)
+                    for _ in range(CACHED_ARRAYS * 2):
+                        envs.scene.rows(shared + 1)
+                        self.assertIs(envs.scene.rows(shared), first)
+            finally:
+                envs.close()
+
+    @unittest.skipUnless(torch.cuda.is_available(), "needs a CUDA GPU")
+    def test_cached_reads_of_computed_cuda_tensors_stay_apart(self):
+        with tempfile.TemporaryDirectory() as folder:
+            envs = IsaacLabVecEnv(task(folder), 2, runtime=FakeRuntime())
+            try:
+                state = torch.ones(2, 3, device="cuda")
+                with envs.scene.cached():
+                    for value in range(10):
+                        got = envs.rows[1].scene.numpy(state * value)
+                        np.testing.assert_array_equal(got, [value] * 3)
             finally:
                 envs.close()
 

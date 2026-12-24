@@ -31,6 +31,10 @@ __all__ = ["IsaacLabOptions", "IsaacLabScene"]
 # Isaac Lab 3.0 physics backends, as its launcher's ``physics`` argument names them.
 PHYSICS = ("physx", "isaacsim_physx", "ovphysx", "newton_mjwarp", "newton_vbd")
 
+# Arrays that cached() keeps. The scene's own arrays are read again for every copy, so
+# they stay; the oldest results that terms computed are dropped, to bound memory.
+CACHED_ARRAYS = 128
+
 
 @dataclass(frozen=True)
 class IsaacLabOptions:
@@ -178,10 +182,14 @@ class IsaacLabScene:
         if self._rows is not None:
             key = (value.data_ptr(), tuple(value.shape), tuple(value.stride()), str(value.dtype))
             if key in self._rows:
-                return self._rows[key]
+                self._rows[key] = entry = self._rows.pop(key)  # now the most recent
+                return entry[1]
         array = value.detach().cpu().numpy()
         if key is not None:
-            self._rows[key] = array
+            # Keep the tensor too: once freed, its address can go to another tensor.
+            self._rows[key] = (value, array)
+            if len(self._rows) > CACHED_ARRAYS:
+                del self._rows[next(iter(self._rows))]
         return array
 
     @contextmanager
