@@ -101,10 +101,15 @@ class IsaacLabVecEnv(VecEnv):
         self._init_episodes()
         self.last_obs = None
         self._closed = False
-        self.scene = on_isaac_thread(
-            lambda: IsaacLabScene(cfg.scene, num_envs=num_envs, runtime=runtime)
-        )
-        self.rows = [TaskRow(cfg, SceneRow(self.scene, i)) for i in range(num_envs)]
+        on_isaac_thread(lambda: self._build(runtime))
+
+    def _build(self, runtime):
+        self.scene = IsaacLabScene(self.cfg.scene, num_envs=self.num_envs, runtime=runtime)
+        try:
+            self.rows = [TaskRow(self.cfg, SceneRow(self.scene, i)) for i in range(self.num_envs)]
+        except BaseException:
+            self.scene.close()  # an open scene would block every later one
+            raise
 
     # ------------------------------------------------------------------ terms
 
@@ -141,12 +146,14 @@ class IsaacLabVecEnv(VecEnv):
     def _reset(self, seed, env_ids, options):
         if self._closed:
             raise RuntimeError("Environment is closed")
-        ids = self._env_ids(env_ids)
+        ids = sorted(set(self._env_ids(env_ids)))  # each copy once, in row order
         if self.last_obs is None and len(ids) != self.num_envs:
             raise RuntimeError("reset() all envs before a partial reset")
+        # Mark every copy for reset if a term fails part way through this one.
+        self.last_obs = None
         self._begin_episodes(ids, seed)
         observations = self._start_episodes(ids, seed, options)
-        if self.last_obs is None:
+        if len(ids) == self.num_envs:
             self._obs_rows = observations
         else:
             for i, observation in zip(ids, observations, strict=True):

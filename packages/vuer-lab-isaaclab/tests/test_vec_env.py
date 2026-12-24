@@ -166,6 +166,54 @@ class VecEnvTests(unittest.TestCase):
         envs.reset()
         envs.step(np.zeros((2, 1), np.float32))
 
+    def test_reset_takes_ids_in_any_order_and_repeated(self):
+        envs, runtime = self.open(3)
+        obs, _ = envs.reset(seed=0, env_ids=[2, 1, 0])
+        np.testing.assert_array_equal(obs["policy"]["pos"][:, 0], [0, 1, 2])
+        self.assertIn("reset_scene", runtime.calls)  # every copy: a full reset
+
+        before, *_ = envs.step(np.zeros((3, 1), np.float32))
+        obs, _ = envs.reset(env_ids=[1, 0, 1])  # three ids, two copies
+        self.assertEqual(runtime.calls[-1], ("reset_scene", (0, 1)))
+        np.testing.assert_array_equal(obs["policy"]["pos"][:2], [[0, 0], [1, 0]])
+        np.testing.assert_array_equal(obs["policy"]["pos"][2], before["policy"]["pos"][2])
+        np.testing.assert_array_equal(envs.scene["robot"].joint_pos, obs["policy"]["pos"])
+
+    def test_repeated_ids_are_not_a_full_reset(self):
+        envs, _ = self.open(2)
+        with self.assertRaisesRegex(RuntimeError, "all envs before a partial reset"):
+            envs.reset(env_ids=[0, 0])
+
+    def test_a_failed_partial_reset_needs_a_full_reset(self):
+        broken = []
+
+        def fragile(env):
+            if broken:
+                raise OSError("event failed")
+
+        self.cfg = dataclasses.replace(self.cfg, reset_events={"start": ManagerTermCfg(fragile)})
+        envs, _ = self.open(2)
+        envs.reset(seed=0)
+        broken.append(True)
+        with self.assertRaisesRegex(OSError, "event failed"):
+            envs.reset(env_ids=[1])
+        broken.clear()
+        with self.assertRaisesRegex(RuntimeError, "Reset"):
+            envs.step(np.zeros((2, 1), np.float32))
+        envs.reset()
+        envs.step(np.zeros((2, 1), np.float32))
+
+    def test_a_failed_setup_closes_the_scene(self):
+        class NoIds(FakeRuntime):
+            def env_ids(self, ids, device):
+                raise RuntimeError("out of memory")
+
+        runtime = NoIds()
+        with self.assertRaisesRegex(RuntimeError, "out of memory"):
+            IsaacLabVecEnv(self.cfg, 2, runtime=runtime)
+        self.assertEqual(runtime.calls[-1], "close")
+        self.open(2)  # a new scene can open
+
     def test_view_shows_one_copy(self):
         envs, _ = self.open(2)
         envs.reset(seed=0)
