@@ -10,13 +10,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
-from vuer_lab.cli import main
-from vuer_lab.config import configured
-from vuer_lab.training import evaluate, open_env, train
-
 from vuer_env import Env, EnvSpec, registry
 from vuer_env.spaces import Box
 from vuer_env.transport.server import serve_simulation
+
+from vuer_lab.cli import main
+from vuer_lab.config import configured
+from vuer_lab.training import evaluate, open_env, train
 
 if sys.platform.startswith("linux"):
     from vuer_env.transport.shm_server import serve_shared_memory
@@ -96,7 +96,15 @@ class TargetTests(unittest.IsolatedAsyncioTestCase):
             )
         async with serve_simulation(ENV_ID, token="lab-token", port=0) as server:
             url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-            with patch.dict(os.environ, {"VUER_ENV_TOKEN": "lab-token"}):
+            with patch.dict(
+                os.environ,
+                {
+                    "VUER_ENV_TOKEN": "",
+                    "DL_ENV_TOKEN": "lab-token",
+                    "VUER_ENV_URI": "",
+                    "DL_ENV_URI": url,
+                },
+            ):
                 network = await asyncio.to_thread(
                     evaluate, url, checkpoint, seed=9, steps=30
                 )
@@ -106,12 +114,52 @@ class TargetTests(unittest.IsolatedAsyncioTestCase):
     async def test_shared_memory_token_comes_from_the_environment(self):
         target = f"shm://{self.socket}"
         async with serve_shared_memory(ENV_ID, self.socket, token="secret"):
-            with patch.dict(os.environ, {"VUER_ENV_TOKEN": "secret"}):
-                env = await asyncio.to_thread(open_env, target)
-                await asyncio.to_thread(env.close)
-            with patch.dict(os.environ, {"VUER_ENV_TOKEN": ""}):
-                with self.assertRaisesRegex(Exception, "Authentication"):
-                    await asyncio.to_thread(open_env, target)
+            for primary, fallback, fallback_uri in (
+                ("secret", "other", "shm:///other"),
+                ("", "secret", ""),
+            ):
+                values = {
+                    "VUER_ENV_TOKEN": primary,
+                    "DL_ENV_TOKEN": fallback,
+                    "VUER_ENV_URI": target,
+                    "DL_ENV_URI": fallback_uri,
+                }
+                with patch.dict(os.environ, values):
+                    env = await asyncio.to_thread(open_env, target)
+                    await asyncio.to_thread(env.close)
+            with (
+                patch.dict(os.environ, {"VUER_ENV_TOKEN": "", "DL_ENV_TOKEN": ""}),
+                self.assertRaisesRegex(Exception, "Authentication"),
+            ):
+                await asyncio.to_thread(open_env, target)
+
+    def test_token_stays_with_its_configured_uri(self):
+        for prefix in ("VUER_ENV_", "DL_ENV_"):
+            settings = {prefix + "TOKEN": "secret", prefix + "URI": "wss://service/env"}
+            with (
+                patch.dict(os.environ, settings, clear=True),
+                patch("vuer_lab.training.make") as make,
+            ):
+                for target in ("wss://other/env", "shm:///other"):
+                    with self.assertRaisesRegex(
+                        ValueError, "different environment URI"
+                    ):
+                        open_env(target)
+                make.assert_not_called()
+
+    def test_token_set_beside_another_uri_is_not_used(self):
+        settings = {
+            "VUER_ENV_URI": "wss://service/env",
+            "DL_ENV_URI": "wss://production/env",
+            "DL_ENV_TOKEN": "production",
+        }
+        with (
+            patch.dict(os.environ, settings, clear=True),
+            patch("vuer_lab.training.make") as make,
+        ):
+            with self.assertRaisesRegex(ValueError, "Set VUER_ENV_TOKEN"):
+                open_env("wss://service/env")
+            make.assert_not_called()
 
     def test_only_network_targets_are_limited_to_one_environment(self):
         cfg = self.training(f"shm://{self.socket}", num_envs=2, output="")
