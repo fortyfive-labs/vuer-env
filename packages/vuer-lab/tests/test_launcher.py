@@ -199,7 +199,7 @@ class LauncherTests(unittest.TestCase):
         self.assertIn("Traceback", Path(rows[1]["log"]).read_text())
         for path in self.root.rglob("*"):
             if path.is_file():
-                self.assertNotIn(TOKEN, path.read_text(), path)
+                self.assertNotIn(TOKEN.encode(), path.read_bytes(), path)
         self.assertNotIn(TOKEN, out + err)
 
     def test_success_survives_a_crash_during_shutdown(self):
