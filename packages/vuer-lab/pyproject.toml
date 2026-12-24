@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vuer-lab"
-version = "0.1.0"
+version = "0.1.1"
 description = "Policy training and experiment sweeps for vuer-env"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
-    "vuer-env>=0.1.4,<0.2",
+    "vuer-env>=0.1.5,<0.2",
     "params-proto>=3.3,<4",
     "numpy>=1.26,<3",
     "torch>=2.4,<3",
@@ -23,6 +23,7 @@ Documentation = "https://vuer-env.dreamlake.ai/"
 Repository = "https://github.com/fortyfive-labs/vuer-env/tree/main/packages/vuer-lab"
 
 [project.optional-dependencies]
+tasks = ["PyYAML>=6,<7"]
 dash = ["dreamlake>=0.46.2,<1"]
 
 [project.scripts]

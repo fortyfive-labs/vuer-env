@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from math import isclose
 from typing import Any, Protocol
+from warnings import warn
 
 from vuer_env import Env, EnvSpec
 from vuer_env.spaces import Dict, Space
@@ -59,6 +60,8 @@ class ManagerBasedRLEnvCfg:
     terminations: Mapping[str, TerminationTermCfg] = field(default_factory=dict)
     reset_events: Mapping[str, ManagerTermCfg] = field(default_factory=dict)
     commands: Mapping[str, ManagerTermCfg] = field(default_factory=dict)
+    # Reported as info["success"]. Without it, evaluation counts success as unknown.
+    success: ManagerTermCfg | None = None
 
 
 class ManagerBasedRLEnv(Env):
@@ -150,6 +153,14 @@ class ManagerBasedRLEnv(Env):
             name: float(term.call(self)) * term.weight * self.cfg.scene.step_dt
             for name, term in self.cfg.rewards.items()
         }
+        info = {
+            "reward_terms": rewards,
+            "termination_terms": active,
+            "ticks": 1,
+            "physics_ticks": self.cfg.scene.decimation,
+        }
+        if self.cfg.success is not None:
+            info["success"] = bool(self.cfg.success.call(self))
         self._commands()
         observations = self._observations()
         self._needs_reset = terminated or truncated
@@ -158,12 +169,7 @@ class ManagerBasedRLEnv(Env):
             sum(rewards.values()),
             terminated,
             truncated,
-            {
-                "reward_terms": rewards,
-                "termination_terms": active,
-                "ticks": 1,
-                "physics_ticks": self.cfg.scene.decimation,
-            },
+            info,
         )
 
     def close(self):
@@ -172,8 +178,11 @@ class ManagerBasedRLEnv(Env):
             self.scene.close()
 
 
-class ManagerBasedRlEnv:
-    """Expose one registered simulator through the batched native rollout API."""
+class RolloutEnv:
+    """Expose one registered simulator through the batched native rollout API.
+
+    Fills the role of mjlab's ``ManagerBasedRlEnv`` in a playback script.
+    """
 
     def __init__(self, cfg, *, device="cpu"):
         import torch
@@ -226,3 +235,14 @@ class ManagerBasedRlEnv:
 
     def close(self):
         self._env.close()
+
+
+def __getattr__(name):
+    if name == "ManagerBasedRlEnv":
+        warn(
+            "vuer_lab.envs.ManagerBasedRlEnv is now RolloutEnv",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return RolloutEnv
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -7,7 +7,7 @@ uv pip install . ./packages/vuer-lab
 python packages/vuer-lab/examples/rollout.py <simulator-id> <checkpoint>
 ```
 
-The [rollout script](https://github.com/fortyfive-labs/vuer-env/blob/main/packages/vuer-lab/examples/rollout.py) loads a Vuer Lab checkpoint with matching observation and action spaces. The task registry configures one simulator with manual reset. `VecEnv` adapts it for `PolicyRunner`, which loads the checkpoint and exposes an inference callable. The rollout steps the native simulator and reports termination, simulator truncation, and the caller's step budget separately.
+The [rollout script](https://github.com/fortyfive-labs/vuer-env/blob/main/packages/vuer-lab/examples/rollout.py) loads a Vuer Lab checkpoint with matching observation and action spaces. The task registry configures one simulator with manual reset, and `RolloutEnv` opens it. `VecEnv` adapts it for `PolicyRunner`, which loads the checkpoint and exposes an inference callable. The rollout steps the native simulator and reports termination, simulator truncation, and the caller's step budget separately.
 
 ## Run a DreamLake bundle
 

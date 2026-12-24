@@ -15,6 +15,8 @@ with make("example/counter-v0") as env:
 
 A local provider owns its environment resources. `close()` releases them. On a remote connection, it also closes the transport.
 
+For multiple robots, see [Coordinate robots in one simulation](robot-clocks.md) to choose when each controller acts and which process advances the world.
+
 ## Camera depth modes
 
 Set each camera's `depth_mode` to `axial_z` (the default) for optical-axis depth

@@ -8,6 +8,33 @@ The same `make(target)` call reaches a simulation in three ways. The returned en
 | `shm:///run/vuer/sim.sock` | Another process or container on this machine | Unix socket and a shared-memory observation buffer |
 | `wss://simulation.example.com/env` | Another machine | WebSocket |
 
+## Choose the target at launch
+
+You can move the simulator without editing the policy. Set the target in the launch environment, then call `make()` or `await aio.make()`. The `VUER_ENV_` and `DL_ENV_` prefixes are interchangeable. For each setting, a nonempty `VUER_ENV_` value wins. If the two prefixes name different URIs, the client never sends one prefix's token to the other's URI.
+
+| Setting | Alias | When to use it |
+| --- | --- | --- |
+| `VUER_ENV_URI` | `DL_ENV_URI` | Connect to a `ws://`, `wss://` or `shm://` service. |
+| `VUER_ENV_TOKEN` | `DL_ENV_TOKEN` | Authenticate with that service. The server CLI reads the same setting. |
+| `VUER_ENV_KEY` | `DL_ENV_KEY` | Use a registered local ID if no URI is set. Install the provider first. |
+| `VUER_ENV_BACKEND` | `DL_ENV_BACKEND` | Select a backend by name when Vuer Lab registers a task bundle on the host. |
+
+For example, start with a simulator in another process on this machine.
+
+```sh
+export DL_ENV_URI=shm:///run/vuer/sim.sock
+```
+
+```python
+from vuer_env import make
+
+with make() as env:
+    obs, info = env.reset(seed=100)
+    result = env.step(env.action_space.sample())
+```
+
+To use a remote simulator, change the URI and supply its token through your launcher's secret settings. An explicit target or `token=` takes precedence. The client uses the environment token only for an exact match with the configured URI. It refuses a redirect to a different server. Pass `token=` when you specify a different endpoint. With no URI or local ID configured, `make(token=...)` connects to `ws://127.0.0.1:8767`.
+
 ## Local provider
 
 Install the provider in the same Python environment as `vuer-env`. Pass its registered ID to `vuer_env.make()` or `vuer_env.aio.make()`. A provider can load simulation assets and configure its physics when the environment is constructed.
@@ -40,11 +67,18 @@ python -m vuer_env.transport.shm_server example/counter-v0 --socket /run/vuer/si
 
 Requests and replies use the same messages as the WebSocket service. Array observations do not pass through the socket. The server writes every `Box` leaf of the observation into a memory file that it shares with the client once, when the client connects. The client maps it read-only. A 480×640 RGB image therefore needs no encoding or copy through the socket.
 
-By default each `reset` and `step` returns copies of the arrays, as with the other targets. Pass `copy=False` to receive read-only views of the shared buffer instead. A view changes on the next `reset` or `step`, so copy anything that you keep.
+By default each `reset` and `step` returns writable copies of the arrays. They remain valid after the environment closes, so you can record demonstrations, keep a replay history or move a policy from a WebSocket target without changing it.
+
+If the copy is a measured bottleneck, pass `copy=False` to `make()` or `await aio.make()`. You then receive read-only views of the shared arrays. Finish reading each observation before calling `step()`, `reset()` or `close()`, because the next frame reuses the same memory.
 
 ```python
-env = make("shm:///run/vuer/sim.sock", copy=False)
+with make("shm:///run/vuer/sim.sock", copy=False) as env:
+    obs, _ = env.reset(seed=100)
+    saved_rgb = obs["rgb"].copy()  # keep this frame
+    obs, *_ = env.step(env.action_space.sample())
 ```
+
+Copy each array that you keep. Copying the outer dictionary alone still shares its arrays.
 
 To connect two containers, mount the same host directory into both and run both as the same user. The server creates the socket with mode `0600`.
 
@@ -55,7 +89,7 @@ docker run --user 1000:1000 -v /run/vuer:/run/vuer policy-image \
   python policy.py shm:///run/vuer/sim.sock
 ```
 
-The containers do not need `--ipc=host`: the memory file travels over the socket. Set `VUER_ENV_TOKEN` on both sides to require a token as well. Set `--max-clients` to allow several clients, each with its own simulation instance and buffer. A client that disconnects closes its simulation.
+The memory file travels over the socket. You can omit `--ipc=host`. To require a token, set `VUER_ENV_TOKEN` on both sides and configure the client's `VUER_ENV_URI` to match the socket. Set `--max-clients` to allow several clients, each with its own simulation instance and buffer. A client that disconnects closes its simulation.
 
 The shared-memory transport needs Linux. The server seals the memory file against writes from other processes on Linux 5.1 or later.
 
@@ -63,15 +97,11 @@ The shared-memory transport needs Linux. The server seals the memory file agains
 
 Pass the WebSocket endpoint instead of the local environment ID. The simulation host owns the environment and the Python client can send actions without installing the engine.
 
-```python
-import os
-
-from vuer_env import make
-
-with make("wss://simulation.example.com/env", token=os.environ["VUER_ENV_TOKEN"]) as env:
-    obs, info = env.reset(seed=100)
-    result = env.step(env.action_space.sample())
+```sh
+export VUER_ENV_URI=wss://simulation.example.com/env
 ```
+
+Set `VUER_ENV_TOKEN` in the client process and run the same Python code as above.
 
 ## Host a registered simulator
 
@@ -88,6 +118,8 @@ vuer-lab --bundle ./cartpole serve
 vuer-lab --bundle ./cartpole serve --socket /run/vuer/cartpole.sock
 ```
 
+When Vuer Lab registers the task, a backend selected in the checkout index takes precedence. Otherwise Vuer Lab uses the backend setting above, then the task's `defaultBackend`. Use a name from the task's `backends` map. The client needs only the endpoint and credentials.
+
 Both WebSocket commands listen on `127.0.0.1:8767` by default. To listen on a network interface, pass `--host`, `--cert`, and `--key` and connect with `wss://`. Each authenticated client owns one environment. Set `--max-clients` to control how many simulation instances the host can open concurrently.
 
 Simulator construction gets a separate startup deadline from ordinary `reset` and `step` calls. Messages support finite numeric values and string-keyed mappings. Client requests are limited to 1 MiB.
@@ -95,3 +127,9 @@ Simulator construction gets a separate startup deadline from ordinary `reset` an
 Observation arrays, such as camera images, travel as binary: each array is sent as its dtype, shape and raw bytes, and arrives as a NumPy array of the same dtype. Replies that carry them may be up to 64 MiB, which fits several 1280×720 RGB cameras per step. The server offers this when the client authenticates, and the client accepts it when it fetches the description. With an older client or server on the other side, observations are sent as nested lists within the 1 MiB limit, as before. `info`, rewards and actions are always plain data.
 
 The server describes the observation and action spaces to the client. It owns simulation state and handles `reset`, `step`, and `close`. It accepts only registered simulation environments. An alternate engine installed on the server can use the same task ID and endpoint.
+
+## Serve a wrapped simulation
+
+Return the complete wrapper stack from the [registered factory](providers.md). Both servers describe the outermost action and observation spaces and call its `reset`, `step` and `close`. A wrapper that changes the observation shape must also declare the new space. The shared-memory server uses it to allocate the observation buffer.
+
+For example, a factory can return `PolicyView(ActionAdapter(sim))`. The adapter translates policy actions. The view chooses which observations, rewards, flags and `info` fields reach the client. For private evaluation, also check what the environment description and error messages reveal. Keep scoring data and verifier code on a separate trusted host. Wrappers alone cannot isolate an untrusted policy.
