@@ -129,9 +129,38 @@ def main(argv=None):
     serve.add_argument("--max-clients", type=int, default=1)
     serve.add_argument("--cert", help="TLS certificate chain")
     serve.add_argument("--key", help="TLS private key")
+    expert = commands.add_parser("expert", help="run the built-in CPU line walk")
+    modes = expert.add_subparsers(dest="mode", required=True)
+    script = modes.add_parser("script", help="save a scripted demonstration")
+    script.add_argument("--seed", type=int, default=7)
+    script.add_argument("--output", type=Path, required=True)
+    replay = modes.add_parser("replay", help="step and verify a demonstration")
+    replay.add_argument("demo", type=Path)
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "expert":
+            from . import expert
+
+            if args.bundle or args.task:
+                raise ValueError("expert uses the built-in line walk only")
+            if args.mode == "script":
+                episode = expert.script(args.output, seed=args.seed)
+            else:
+                episode = expert.replay(args.demo)
+            steps = episode["steps"]
+            print(
+                json.dumps(
+                    dict(
+                        mode=args.mode,
+                        seed=episode["seed"],
+                        initial_state=episode["initial_state"],
+                        steps=len(steps),
+                        **steps[-1],
+                    )
+                )
+            )
+            return
         target, bundle_ref = None, ""
         if args.task and not args.bundle:
             raise ValueError("--task requires --bundle")
