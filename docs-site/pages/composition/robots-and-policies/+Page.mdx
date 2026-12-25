@@ -9,7 +9,7 @@ description: "Assemble a Rizon workcell and replay YAM controls against a pinned
 
 Suppose you have a recording of a robot placing a cube in a tray. You can watch the cube land in the tray, but can you get the same result by running the recorded commands? You need to know which simulation produced the recording, down to the hand mounted on the arm and how the controller interpreted each command.
 
-These examples use the **Vuer Lab composition preview**. They require a checkout containing `vuer_lab.examples.rizon` and `vuer_lab.examples.yam`, the DreamLake CLI and read access to the example bundles. From that checkout, use a Python 3.11 environment with
+These examples use the **Vuer Lab composition preview**. They require a preview checkout containing `examples/policy-sources/select_state.py` and `vuer_lab.sensors`, the DreamLake CLI and read access to the example bundles. From that checkout, use a Python 3.11 environment with
 
 ```sh
 uv pip install -e . -e 'packages/vuer-lab[record,dash]' mujoco==3.17.0
@@ -77,6 +77,93 @@ To send a fresh run to DreamLake Dash, substitute a run path you own and use a n
 ```sh
 python examples/policy-sources/run.py record yam trial-dash --policy yam/pick-place --dash-prefix namespace/project/path/run
 ```
+
+## Which measurements should you keep?
+
+Suppose the policy saw two camera images and eight joint positions. If you want to inspect exactly what the policy saw, save those observations with their timestamps. Keep the issued actions alongside them if you need observation and action pairs for training. An observation-only recording (`capture="observations"`) can leave out the cube’s pose, velocities and anything outside the camera views. You can read those samples directly, but Vuer Lab won’t accept them as simulation state.
+
+If you want to generate another view later, save the simulation state (`capture="state"`) for the parts of the scene that affect that view. A cube trajectory is enough to recover the cube’s world position. To render the grasp from a wrist camera, you also need the moving arm, fingers, camera calibration and anything that might occlude the cube. Save the original images too if you need to preserve exactly what reached the policy.
+
+## Replay one entity, robot or joint
+
+Start with the `trial` recorded above. Each selection keeps the original timestamps. The keys refer to names in the recording, so you can change the order of the entities in a new analysis without counting columns.
+
+```python
+from pathlib import Path
+from vuer_lab import Recording
+from vuer_lab.examples import yam
+
+demo = Recording.open("trial")
+cube = demo.select(entity="cube")
+arm = demo.select(robot="yam")
+joint = demo.select(joint="yam/joint2")
+state = demo.select(entity="cube", joint="yam/joint2")
+
+for sim in yam.replay_state(Path("yam"), state):
+    cube_xyz = sim.data.body("cube").xpos.copy()
+print(cube_xyz)
+```
+
+The last selection combines the cube’s pose and velocity with the second joint’s position and velocity. Joint selection uses the saved joint order. If an older trial lacks that metadata, record a fresh trial with the preview.
+
+The example restores those measurements at each timestamp and runs forward kinematics. The other joints stay at their reset values. This lets you derive the cube’s position without running a policy or stepping physics. Keep the full trial if you also want to re-simulate the commands. The selected state omits the control channels.
+
+To save and verify both recordings, choose a fresh output directory such as `derived`.
+
+```sh
+python examples/policy-sources/select_state.py yam trial derived
+```
+
+The example checks all 366 frames against the original trial. Open `derived/state` to replay the selected channels or `derived/observations` to read the new `/observations/cube_xyz` samples. To compare them in DreamLake Dash, append `--dash-prefix namespace/project/path/run` to the command, substituting a fresh path you own. The script creates separate `state` and `observations` runs under that path.
+
+## Check the policy before running it
+
+The built-in YAM example issues seven targets at 50 Hz. A policy expecting eight targets at 25 Hz needs a different interface, even if the robot is also called YAM. The servo can still run at 50 Hz while a policy issues a new command every other tick.
+
+If you have a policy package and a provider declaration, compare them before loading any code. Here is a minimal pair of files you can try in a fresh directory.
+
+```sh
+cat > manifest.json <<'JSON'
+{
+  "format": "policy-package/1",
+  "requires": {
+    "interface": "pick-place/1",
+    "action": {"width": 7, "mode": "absolute_position"},
+    "runner": {"action_hz": 50}
+  }
+}
+JSON
+cat > provider.json <<'JSON'
+{
+  "interface": "pick-place/1",
+  "action": {"width": 7, "mode": "absolute_position"},
+  "runner": {"action_hz": 50}
+}
+JSON
+vuer-lab check manifest.json provider.json
+```
+
+You should see `Compatible declared interfaces`. Change the provider’s `action_hz` to 25 and run the check again. It exits with an error identifying `runner.action_hz`. The CLI compares only the declared requirements. Include the joint order, units, observation layout and calibration requirements to check them too. A passing result says nothing about the quality of the policy or whether the physical camera matches its calibration.
+
+## Model a sensor offset and delivery delay
+
+When you collect observations from a synchronous `vuer-env` environment with a sensor called `head`, you can model a one-centimetre measurement offset and a 40 ms delivery delay together.
+
+```python
+from vuer_env.perturb import Perturb
+from vuer_lab import Offset, Sensor
+
+head = Sensor(
+    "head",
+    offset=Offset(position=(0.01, 0, 0), quaternion=(0, 0, 0, 1)),
+    delay_s=0.04,
+)
+env = Perturb(env, [head.perturbation()])
+```
+
+`head.offset.position` is in metres. `head.offset.quaternion` is a unit quaternion in `(x, y, z, w)` order. The spatial offset affects point clouds and the rotation applies to IMU readings. RGB and depth images retain their original pixels.
+
+`head.delay_s` delays the measurement and its timestamp together. At 50 Hz, the policy receives data from two samples earlier once the buffer fills. During startup it receives the oldest available sample. To shift only the timestamp, see [sensor clock offsets](/guide/perturbations).
 
 ## Which simulation recorded this episode?
 
