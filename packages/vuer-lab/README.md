@@ -14,6 +14,38 @@ To install both packages from source, run `uv pip install . ./packages/vuer-lab`
 To learn from demonstrations instead of rewards, see the standalone
 [YAM pick-and-place example](https://github.com/fortyfive-labs/vuer-env/tree/main/examples/yam-pick-place).
 
+## Run an expert and replay its actions
+
+Use the source install above for this example. The built-in CPU line walk
+needs no task bundle, device, server, checkpoint or external data.
+
+```sh
+vuer-lab expert script --seed 7 --output demo.json
+vuer-lab expert replay demo.json
+```
+
+The script overwrites `demo.json`. Seed 7 starts at position 7. The policy
+moves left three times through 6, 5 and 4. Reaching 4 ends the episode with
+reward 1.0. Other moves earn zero and the episode times out after eight moves.
+Both commands print the initial position, step count and final transition.
+
+The Python example in `examples/expert.py` uses the same functions.
+
+```python
+from vuer_lab.expert import replay, script
+
+episode = script("demo.json", seed=7)
+assert replay("demo.json") == episode
+```
+
+The `line-walk-v1` JSON contains the seed, initial state and ordered steps.
+Each step records an integer action (0 left, 1 right), resulting position
+(`state`), floating-point reward and boolean `terminated` and `truncated` flags.
+Replay resets a new environment with the saved seed and feeds only the actions
+to `step`. It checks the initial state, episode length and every transition.
+Invalid input or a mismatch raises `ValueError` in Python and exits nonzero
+on the CLI. A match verifies the trajectory only.
+
 ## Train a policy with PPO
 
 Supply one of three targets in `run.json`:
