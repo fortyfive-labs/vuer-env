@@ -1,0 +1,607 @@
+{
+  "_comment": "Sources for scripts/sync_evidence.py. {root} is --media-root (env EVIDENCE_ROOT). Missing files show as pending.",
+  "engines": [
+    {
+      "id": "mujoco",
+      "title": "MuJoCo 4",
+      "env_id": "fortyfive/s1-tabletop-mujoco-v0",
+      "run": "uv run python examples/sim_unroll.py fortyfive/s1-tabletop-mujoco-v0 out/mujoco",
+      "videos": [
+        {
+          "path": "{root}/sim-backends/unrolls/mujoco_external.mp4",
+          "title": "MuJoCo: external view"
+        },
+        {
+          "path": "{root}/sim-backends/unrolls/mujoco_head.mp4",
+          "title": "MuJoCo: head_rgbd"
+        }
+      ],
+      "images": [
+        {
+          "path": "{root}/sim-backends/unrolls/mujoco_tracking.png",
+          "title": "MuJoCo: joint tracking"
+        }
+      ],
+      "version": "MuJoCo 4.0.1",
+      "parity": "Reference backend for the parity numbers."
+    },
+    {
+      "id": "warp",
+      "title": "MuJoCo Warp",
+      "env_id": "fortyfive/s1-tabletop-warp-v0",
+      "run": "uv run --extra warp python examples/sim_unroll.py fortyfive/s1-tabletop-warp-v0 out/warp",
+      "videos": [
+        {
+          "path": "{root}/sim-backends/unrolls/warp_external.mp4",
+          "title": "MuJoCo Warp: external view"
+        },
+        {
+          "path": "{root}/sim-backends/unrolls/warp_head.mp4",
+          "title": "MuJoCo Warp: head_rgbd"
+        }
+      ],
+      "images": [
+        {
+          "path": "{root}/sim-backends/unrolls/warp_tracking.png",
+          "title": "MuJoCo Warp: joint tracking"
+        }
+      ],
+      "version": "mujoco-warp 4.0.1, warp-lang 1.19.0",
+      "parity": "Max joint difference vs MuJoCo: 0.001 mrad. Head depth median difference vs MuJoCo: 1–2 mm."
+    },
+    {
+      "id": "newton",
+      "title": "Newton",
+      "env_id": "fortyfive/s1-tabletop-newton-v0",
+      "run": "uv run --extra newton python examples/sim_unroll.py fortyfive/s1-tabletop-newton-v0 out/newton",
+      "videos": [
+        {
+          "path": "{root}/sim-backends/unrolls/newton_external.mp4",
+          "title": "Newton: external view"
+        },
+        {
+          "path": "{root}/sim-backends/unrolls/newton_head.mp4",
+          "title": "Newton: head_rgbd"
+        }
+      ],
+      "images": [
+        {
+          "path": "{root}/sim-backends/unrolls/newton_tracking.png",
+          "title": "Newton: joint tracking"
+        }
+      ],
+      "version": "Newton 1.8.0",
+      "parity": "Max joint difference vs MuJoCo: 0.001 mrad. Head depth median difference vs MuJoCo: 1–2 mm."
+    },
+    {
+      "id": "isaacsim",
+      "title": "Isaac Sim",
+      "env_id": "fortyfive/s1-tabletop-isaacsim-v0",
+      "run": "OMNI_KIT_ACCEPT_EULA=YES PYTHONPATH=<deps>:src <isaac-python-3.11> \\\n    examples/sim_unroll.py fortyfive/s1-tabletop-isaacsim-v0 out/isaacsim",
+      "videos": [
+        {
+          "path": "{root}/sim-backends/unrolls/isaacsim_external.mp4",
+          "title": "Isaac Sim: external view"
+        },
+        {
+          "path": "{root}/sim-backends/unrolls/isaacsim_head.mp4",
+          "title": "Isaac Sim: head_rgbd"
+        }
+      ],
+      "images": [
+        {
+          "path": "{root}/sim-backends/unrolls/isaacsim_tracking.png",
+          "title": "Isaac Sim: joint tracking"
+        }
+      ],
+      "version": "Isaac Sim 5.1.0",
+      "parity": "Max joint difference vs MuJoCo: 1.5 mrad. Head depth median difference vs MuJoCo: 1–2 mm."
+    },
+    {
+      "id": "mjlab",
+      "title": "mjlab",
+      "usage_label": "train / play (README)",
+      "blocks": [
+        {
+          "kind": "text",
+          "lines": [
+            "The S1 gaze and hand-pose servo (`Rigs-S1-Servo`) is trained in mjlab (PPO on MuJoCo Warp, 4096 parallel envs) and then runs in plain MuJoCo through `rigs.controllers.s1_servo.S1ServoController`. Details: [Training](/guide/training)."
+          ]
+        },
+        {
+          "kind": "video",
+          "title": "mjlab play: rollout of the trained policy (targets as spheres)",
+          "paths": [
+            "{repo}/train/s1_servo/mjlab-evidence/mjlab_play.mp4",
+            "{root}/rigs-servo/mjlab-evidence/mjlab_play.mp4"
+          ]
+        },
+        {
+          "kind": "video",
+          "title": "The same exported policy through the rigs ControllerEnv stack (50 Hz controller over the 250 Hz joint env)",
+          "paths": [
+            "{repo}/train/s1_servo/mjlab-evidence/rigs_controllerenv.mp4",
+            "{root}/rigs-servo/mjlab-evidence/rigs_controllerenv.mp4"
+          ]
+        },
+        {
+          "kind": "themed",
+          "title": "Training curves: reward and tracking errors over PPO iterations",
+          "globs": [
+            "{repo}/train/s1_servo/mjlab-evidence/training_curves_*.png",
+            "{root}/rigs-servo/mjlab-evidence/training_curves_*.png"
+          ]
+        },
+        {
+          "kind": "readme",
+          "intro": "Usage notes (train, fine-tune, play, export):",
+          "paths": [
+            "{repo}/train/s1_servo/mjlab-evidence/README.md",
+            "{root}/rigs-servo/mjlab-evidence/README.md"
+          ],
+          "link_base": "https://github.com/fortyfive-labs/robot-env/blob/feat/rigs/mjlab-evidence/"
+        }
+      ]
+    }
+  ],
+  "comparison": {
+    "videos": [
+      {
+        "path": "{root}/sim-backends/unrolls/compare_all.mp4",
+        "title": "Same task in MuJoCo 4, MuJoCo Warp, Newton and Isaac Sim"
+      }
+    ],
+    "parity": [
+      [
+        "MuJoCo Warp",
+        "0.001 mrad",
+        "1–2 mm"
+      ],
+      [
+        "Newton",
+        "0.001 mrad",
+        "1–2 mm"
+      ],
+      [
+        "Isaac Sim",
+        "1.5 mrad",
+        "1–2 mm"
+      ]
+    ]
+  },
+  "robots": {
+    "dir": "{repo}/unrolls",
+    "library_url": "https://dreamlake.ai/fortyfive/libraries/rigs-envs",
+    "library_note": "8 env assets, revision 1",
+    "pins_from": "packages/rigs/src/rigs/robots/*.py and packages/rigs/src/rigs/robots/assets.py",
+    "envs": [
+      {
+        "id": "fortyfive/s1-grippers-tabletop-mujoco-v0",
+        "file": "s1-grippers-tabletop-mujoco-v0",
+        "robot": "Astribot S1",
+        "parts": "head, torso, arm_left/right, gripper_left/right",
+        "pins": [
+          "DreamLake library `fortyfive/astribot-s1` asset `astribot_s1`, revision 3 (astribot_descriptions `8bde296`)"
+        ]
+      },
+      {
+        "id": "fortyfive/aloha-tabletop-mujoco-v0",
+        "file": "aloha-tabletop-mujoco-v0",
+        "robot": "ALOHA",
+        "parts": "arm_left/right, gripper_left/right",
+        "pins": [
+          "MuJoCo Menagerie `370c439` (google-deepmind/mujoco_menagerie), `aloha`"
+        ]
+      },
+      {
+        "id": "fortyfive/panda-tabletop-mujoco-v0",
+        "file": "panda-tabletop-mujoco-v0",
+        "robot": "Franka Panda",
+        "parts": "arm, gripper",
+        "pins": [
+          "MuJoCo Menagerie `370c439` (google-deepmind/mujoco_menagerie), `franka_emika_panda`"
+        ]
+      },
+      {
+        "id": "fortyfive/ur5e-tabletop-mujoco-v0",
+        "file": "ur5e-tabletop-mujoco-v0",
+        "robot": "UR5e",
+        "parts": "arm, gripper (Robotiq 2F-85)",
+        "pins": [
+          "MuJoCo Menagerie `370c439` (google-deepmind/mujoco_menagerie), `universal_robots_ur5e`",
+          "MuJoCo Menagerie `370c439` (google-deepmind/mujoco_menagerie), `robotiq_2f85`"
+        ]
+      },
+      {
+        "id": "fortyfive/xarm7-tabletop-mujoco-v0",
+        "file": "xarm7-tabletop-mujoco-v0",
+        "robot": "xArm7",
+        "parts": "arm, gripper",
+        "pins": [
+          "MuJoCo Menagerie `370c439` (google-deepmind/mujoco_menagerie), `ufactory_xarm7`"
+        ]
+      },
+      {
+        "id": "fortyfive/rizon4s-claw-desk-mujoco-v0",
+        "file": "rizon4s-claw-desk-mujoco-v0",
+        "robot": "Flexiv Rizon 4s with claw",
+        "parts": "arm, gripper (two-finger claw)",
+        "pins": [
+          "fortyfive-ai/rizon-env `acf9373`, `assets/flexiv_rizon4s`",
+          "DreamLake library `fortyfive/flexiv` asset `flexiv-full-hand-claw--v1`, revision 3"
+        ]
+      },
+      {
+        "id": "fortyfive/rizon4s-wuji-right-mujoco-v0",
+        "file": "rizon4s-wuji-right-mujoco-v0",
+        "robot": "Flexiv Rizon 4s with Wuji hand",
+        "parts": "arm, hand (Wuji, 20 joints)",
+        "pins": [
+          "fortyfive-ai/rizon-env `acf9373`, `assets/flexiv_rizon4s`",
+          "DreamLake scene `fortyfive/astribot-s1-dual-wuji-gen1`, version 1"
+        ]
+      },
+      {
+        "id": "fortyfive/g1-garden-chair-mujoco-v0",
+        "file": "g1-garden-chair-mujoco-v0",
+        "robot": "Unitree G1",
+        "parts": "leg_left/right, waist, arm_left/right",
+        "pins": [
+          "MuJoCo Menagerie `370c439` (google-deepmind/mujoco_menagerie), `unitree_g1`",
+          "procedural garden with a chair (rigs.robots.g1)"
+        ]
+      }
+    ]
+  },
+  "live_dashboard": {
+    "_comment": "Never put the tunnel URL or a token here: they are temporary and private.",
+    "title": "Live dashboard (simulated S1)",
+    "intro": "The robot viewer runs against a simulated S1 (backend sim-s1). A scripted demo moves the robot; a user can acquire control in the dashboard, move a joint with a slider, and release control so the demo resumes.",
+    "run": [
+      "robot-viewer --backend sim-s1 --enable-control True --allowed-origin <studio origin>",
+      "uv run python examples/live_sim_demo.py"
+    ],
+    "video": {
+      "path": "{root}/live-dashboard/evidence/live-sim-dashboard.mp4",
+      "title": "Live dashboard with the simulated S1 (26 s)",
+      "trim_start_s": 1.2,
+      "_trim": "The first second shows the Connect panel with the private server URL; it is cut."
+    },
+    "images": [
+      {
+        "path": "{root}/live-dashboard/evidence/01-demo-running.png",
+        "title": "Demo running: the robot moves, the head camera image follows"
+      },
+      {
+        "path": "{root}/live-dashboard/evidence/03-head-camera.png",
+        "title": "Head camera stream"
+      },
+      {
+        "path": "{root}/live-dashboard/evidence/06-slider-moved.png",
+        "title": "Control acquired: the L4 slider moved the left elbow"
+      }
+    ],
+    "checks": [
+      [
+        "The robot moves",
+        "pass",
+        "head yaw range 0.763 rad and left elbow range 0.454 rad in 5 s"
+      ],
+      [
+        "The head camera updates",
+        "pass",
+        "sample 13886 to 14181; the image changed"
+      ],
+      [
+        "Acquire stops the demo",
+        "pass",
+        "head range 0.0 rad while the user owns control"
+      ],
+      [
+        "The slider moves L4",
+        "pass",
+        "left elbow 0.8925 to 1.2392 rad (+19.9°)"
+      ],
+      [
+        "Release resumes the demo",
+        "pass",
+        "head range 0.415 rad after release"
+      ]
+    ]
+  },
+  "training": {
+    "description": "S1 servo training in mjlab: target distributions, evaluation, train commands, and pose versus trajectory controllers.",
+    "blocks": [
+      {
+        "kind": "text",
+        "lines": [
+          "The S1 servo maps a gaze point and both hand poses to 250 Hz joint targets (50 Hz policy). It is trained in mjlab from the task package in `train/s1_servo/` and runs in rigs through `rigs.controllers.s1_servo`. The mjlab rollouts and training curves are on the [Evidence](/evidence#mjlab) page."
+        ]
+      },
+      {
+        "kind": "heading",
+        "text": "Target distributions"
+      },
+      {
+        "kind": "text",
+        "lines": [
+          "The training targets come from one library, built from forward kinematics of random joint configurations (see `rigs.train.targets`). The same config and seed rebuild the same library:"
+        ]
+      },
+      {
+        "kind": "table",
+        "header": [
+          "Fact",
+          "Value"
+        ],
+        "rows": [
+          [
+            "Targets",
+            "N = 20 000"
+          ],
+          [
+            "Library sha256 (rebuilt from config + seed)",
+            "`526a561156d5c11a7f8cddb66a86f6ef31635f56e81e45743cbcf0b950945238`"
+          ],
+          [
+            "Gaze yaw",
+            "−171° … 173°"
+          ],
+          [
+            "Gaze pitch",
+            "−59° … 86°"
+          ],
+          [
+            "Gaze distance",
+            "0.15 – 2.41 m"
+          ],
+          [
+            "Left hand x / y / z",
+            "0.10 – 0.80 / −0.42 – 0.87 / 0.50 – 1.50 m"
+          ],
+          [
+            "Right hand y",
+            "−0.88 – 0.42 m"
+          ]
+        ]
+      },
+      {
+        "kind": "themed",
+        "title": "Head (gaze) target distribution",
+        "globs": [
+          "{repo}/train/s1_servo/artifacts/head_gaze_distribution_*.png",
+          "{root}/rigs-servo/pose-distribution/head_gaze_distribution_*.png"
+        ]
+      },
+      {
+        "kind": "themed",
+        "title": "Hand (gripper) position distribution",
+        "globs": [
+          "{repo}/train/s1_servo/artifacts/hand_position_distribution_*.png",
+          "{root}/rigs-servo/pose-distribution/hand_position_distribution_*.png"
+        ]
+      },
+      {
+        "kind": "themed",
+        "title": "Hand (gripper) orientation distribution",
+        "globs": [
+          "{repo}/train/s1_servo/artifacts/hand_orientation_distribution_*.png",
+          "{root}/rigs-servo/pose-distribution/hand_orientation_distribution_*.png"
+        ]
+      },
+      {
+        "kind": "themed",
+        "title": "Targets versus reached poses (v3 evaluation)",
+        "globs": [
+          "{repo}/train/s1_servo/artifacts/targets_vs_reached_*.png",
+          "{root}/rigs-servo/pose-distribution/targets_vs_reached_*.png"
+        ]
+      },
+      {
+        "kind": "heading",
+        "text": "Evaluation (v3)"
+      },
+      {
+        "kind": "text",
+        "lines": [
+          "Policy v3: v2 (1800 iterations, seed 1) fine-tuned to 2100 iterations. 100 random reachable targets; errors are averaged over the last 0.5 s of 3 s. Run with `examples/s1_servo_eval.py`."
+        ]
+      },
+      {
+        "kind": "table",
+        "header": [
+          "Metric",
+          "Result"
+        ],
+        "rows": [
+          [
+            "Hand position error",
+            "mean 2.8 cm, median 2.1 cm, p90 4.9 cm"
+          ],
+          [
+            "Hand orientation error",
+            "mean 5.7°"
+          ],
+          [
+            "Gaze error",
+            "mean 1.3°, median 1.0°"
+          ],
+          [
+            "Success: both hands < 2 cm",
+            "21 %"
+          ],
+          [
+            "Success: gaze < 3°",
+            "98 %"
+          ],
+          [
+            "Memo example 3 (circle with the left hand)",
+            "FAIL: radius 4.2–6.8 cm"
+          ],
+          [
+            "Memo example 5 (look at a point)",
+            "PASS"
+          ]
+        ]
+      },
+      {
+        "kind": "video",
+        "title": "Random reaches",
+        "paths": [
+          "{root}/rigs-servo/eval/reach.mp4"
+        ]
+      },
+      {
+        "kind": "video",
+        "title": "Memo example 3: circle with the left hand (fails: radius 4.2–6.8 cm)",
+        "paths": [
+          "{root}/rigs-servo/eval/example3_circle.mp4"
+        ]
+      },
+      {
+        "kind": "video",
+        "title": "Memo example 5: look at a point (passes)",
+        "paths": [
+          "{root}/rigs-servo/eval/example5_look.mp4"
+        ]
+      },
+      {
+        "kind": "heading",
+        "text": "Controllers: pose versus trajectory"
+      },
+      {
+        "kind": "callout",
+        "variant": "warn",
+        "title": "Preliminary",
+        "text": "Single seed, early-stopped runs: trajectory controller 1342 iterations; COM-compensation runs about 520 (pose) and about 510 (trajectory) iterations. Treat these numbers as preliminary."
+      },
+      {
+        "kind": "text",
+        "lines": [
+          "`Rigs-S1-Traj-Servo` is the same servo conditioned on the next K = 10 waypoints (0.1 s apart) of minimum-jerk reference trajectories. Pose (v3, 2100 iterations) versus trajectory (1300 iterations), no payload; lag is the delay that best aligns the measured hand path with the reference."
+        ]
+      },
+      {
+        "kind": "table",
+        "header": [
+          "Case",
+          "Pose controller",
+          "Trajectory controller"
+        ],
+        "rows": [
+          [
+            "Circle (5 cm, 4 s): hand error",
+            "0.8 – 2.3 cm",
+            "0.4 – 0.9 cm"
+          ],
+          [
+            "Circle: lag",
+            "60 – 100 ms",
+            "0 ms"
+          ],
+          [
+            "Figure eight (8 cm, 6 s): right / left hand error",
+            "1.15 / 2.32 cm",
+            "0.39 / 0.49 cm"
+          ]
+        ]
+      },
+      {
+        "kind": "image",
+        "title": "Circle: pose versus trajectory controller",
+        "paths": [
+          "{repo}/train/s1_traj_servo/artifacts/tracking_circle_pose_vs_trajectory.png"
+        ]
+      },
+      {
+        "kind": "image",
+        "title": "Figure eight: pose versus trajectory controller",
+        "paths": [
+          "{repo}/train/s1_traj_servo/artifacts/tracking_figure8_pose_vs_trajectory.png"
+        ]
+      },
+      {
+        "kind": "video",
+        "title": "Figure eight: pose versus trajectory controller",
+        "paths": [
+          "{repo}/train/s1_traj_servo/artifacts/figure8_pose_vs_trajectory.mp4"
+        ]
+      },
+      {
+        "kind": "heading",
+        "text": "COM compensation"
+      },
+      {
+        "kind": "text",
+        "lines": [
+          "The COM switch (`run.com_comp`) adds a whole-body COM observation, hand payloads U(0, 1.5) kg, link mass randomization and penalties on COM xy deviation from the support centre. Figure eight, all four runs at 500 iterations, COM xy RMS from the support centre at 0 / 0.75 / 1.5 kg per hand:"
+        ]
+      },
+      {
+        "kind": "table",
+        "header": [
+          "Controller",
+          "COM off",
+          "COM on"
+        ],
+        "rows": [
+          [
+            "Pose",
+            "6.5 / 7.0 / 7.6 cm",
+            "1.3 / 1.9 / 2.6 cm"
+          ],
+          [
+            "Trajectory",
+            "4.4 / 5.1 / 5.7 cm",
+            "4.1 / 4.7 / 5.3 cm"
+          ]
+        ]
+      },
+      {
+        "kind": "image",
+        "title": "COM traces, figure eight (500 iterations)",
+        "paths": [
+          "{repo}/train/s1_traj_servo/artifacts/com_traces_figure8_it500.png"
+        ]
+      },
+      {
+        "kind": "image",
+        "title": "COM traces, circle (500 iterations)",
+        "paths": [
+          "{repo}/train/s1_traj_servo/artifacts/com_traces_circle_it500.png"
+        ]
+      },
+      {
+        "kind": "heading",
+        "text": "Sweeps with params-proto"
+      },
+      {
+        "kind": "text",
+        "lines": [
+          "All tunables are params-proto v3 classes in `train/s1_servo/s1_servo/config.py`. `train/sweeps/servo_com.py` builds a `params_proto.Sweep` and writes one JSONL line of overrides per run (`servo_com.jsonl`); `train/launch.py` runs the lines through `train/run.py`."
+        ]
+      },
+      {
+        "kind": "code",
+        "lang": "bash",
+        "lines": [
+          ".venv/bin/python train/sweeps/servo_com.py            # 12 runs: seeds x {pose, trajectory} x COM {off, on} -> servo_com.jsonl",
+          ".venv/bin/python train/sweeps/servo_com.py --quick    # seed 0 only (4 runs) -> servo_com_quick.jsonl",
+          ".venv/bin/python train/launch.py train/sweeps/servo_com.jsonl --parallel 2"
+        ]
+      },
+      {
+        "kind": "heading",
+        "text": "Train and evaluate"
+      },
+      {
+        "kind": "readme",
+        "intro": "From `train/s1_servo/README.md`:",
+        "paths": [
+          "{repo}/train/s1_servo/README.md"
+        ],
+        "link_base": "https://github.com/fortyfive-labs/robot-env/blob/feat/rigs/train/s1_servo/"
+      }
+    ]
+  }
+}

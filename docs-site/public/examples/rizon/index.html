@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rizon 4S with V2 hand</title>
+<style>
+body{margin:0;display:grid;place-items:center;height:100dvh;overflow:hidden}
+button{all:unset;display:block;position:relative;cursor:grab;touch-action:pan-y;width:min(100vw,100dvh);aspect-ratio:1;user-select:none;--pin:#1665ec}
+button:active{cursor:grabbing}button:focus-visible{outline:2px solid var(--pin);outline-offset:-3px}
+img{width:100%;height:100%;display:block;pointer-events:none}
+.dark button{--pin:#66bcff}
+.dark img{filter:drop-shadow(0 4px 10px #0004)}
+i{position:absolute;transform:translate(-50%,-50%);border-radius:100%;width:7px;height:7px;background:var(--pin);border:2px solid white;box-shadow:0 0 0 4px color-mix(in srgb,var(--pin) 35%,transparent),0 0 0 6px var(--pin);pointer-events:none}
+button[aria-pressed=true] img{mask-image:radial-gradient(ellipse 54% 55% at center,black 76%,transparent 93%)}
+</style>
+<button aria-label="Rizon 4S with V2 hand. Drag or use arrow keys to rotate. Activate to toggle the weld close-up." aria-pressed="false"><img src="30.webp" alt=""><i hidden></i></button>
+<script>
+const root=parent.document.documentElement, el=document.querySelector('button'),img=el.querySelector('img'),pin=el.querySelector('i')
+function theme(){document.body.classList.toggle('dark',root.dataset.theme==='dark')}
+new MutationObserver(theme).observe(root,{attributes:true,attributeFilter:['data-theme']});theme()
+let yaw=30, closeUp=false, drag=null, moved=false, points
+function show(){
+ const n=((yaw%36)+36)%36+(closeUp?36:0)
+ const next=new Image()
+ next.onload=()=>{
+  if(n!==((yaw%36)+36)%36+(closeUp?36:0))return
+  img.src=next.src
+  el.setAttribute('aria-pressed',String(closeUp))
+  if(points){pin.style.left=100*points[n][0]+'%';pin.style.top=100*points[n][1]+'%';pin.hidden=false}
+ }
+ next.src=n+'.webp'
+}
+fetch('points.json').then(r=>r.json()).then(p=>{points=p;show()})
+el.onpointerdown=e=>{drag={x:e.clientX,yaw};moved=false;el.setPointerCapture(e.pointerId)}
+el.onpointermove=e=>{if(!drag)return;const delta=Math.round((e.clientX-drag.x)/11);if(delta)moved=true;if(yaw!==drag.yaw+delta){yaw=drag.yaw+delta;show()}}
+el.onlostpointercapture=el.onpointercancel=el.onpointerup=()=>{drag=null}
+el.onclick=e=>{if(!moved||!e.detail){closeUp=!closeUp;show()}}
+el.onkeydown=e=>{if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();yaw+=e.key==='ArrowRight'?1:-1;show()}}
+</script></html>

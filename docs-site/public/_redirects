@@ -1,0 +1,35 @@
+https://vuer-lab.dreamlake.ai/  /vuer-lab/  302!
+
+/api/executor             /guide/control-modes       301
+/api/train                /guide/training            301
+/api/safety               /guide/robot-control       301
+/api/astribot-s1          /guide/case-astribot-s1     301
+/api/supporting-modules   /guide/codebase            301
+/api/serve                /guide/rigs-serve          301
+/api/convert              /guide/convert             301
+/api/camera-intrinsics    /guide/camera-rgbd         301
+/api/calibration          /guide/camera-calibration  301
+/api/contract             /guide/backend-contract    301
+/api/cartesian            /guide/cartesian-options   301
+/api/env-stacks           /guide/studio-backends     301
+
+/guide/simulation-backends /simulation/engines/ 301
+/guide/simulation-backends/ /simulation/engines/ 301
+
+/performance/mmap-policy /simulation/mmap-policy/ 301
+/performance/mmap-policy/ /simulation/mmap-policy/ 301
+
+/composition/usd-six-examples /simulation/usd-six-examples/ 301
+/composition/usd-six-examples/ /simulation/usd-six-examples/ 301
+
+/composition/usd-to-mujoco /simulation/usd-to-mujoco/ 301
+/composition/usd-to-mujoco/ /simulation/usd-to-mujoco/ 301
+
+/agentic-api/composition-design /simulation/composition-design/ 301
+/agentic-api/composition-design/ /simulation/composition-design/ 301
+
+/agentic-api/usd-adapter /simulation/usd-to-mujoco/ 301
+/agentic-api/usd-adapter/ /simulation/usd-to-mujoco/ 301
+
+/agentic-api/usd-six-examples /simulation/usd-six-examples/ 301
+/agentic-api/usd-six-examples/ /simulation/usd-six-examples/ 301

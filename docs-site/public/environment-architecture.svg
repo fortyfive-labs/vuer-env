@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 284" width="480" height="284" role="img" aria-labelledby="title">
+  <title id="title">Vuer environment architecture</title>
+  <style>
+    :root { color-scheme: light dark; --node: #edf2f7; --ink: #192638; --muted: #455870; --line: #6a7b90; }
+    @media (prefers-color-scheme: dark) {
+      :root { --node: #30303a; --ink: #f1f1f5; --muted: #c3c3cf; --line: #aaaaba; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="m1 1 6 3-6 3" fill="none" stroke="var(--line)" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <g fill="var(--node)">
+    <rect x="4" y="4" width="282" height="46" rx="7"/>
+    <rect x="4" y="77" width="282" height="46" rx="7"/>
+    <rect x="4" y="150" width="282" height="46" rx="7"/>
+    <rect x="4" y="223" width="282" height="46" rx="7"/>
+    <rect x="329" y="150" width="147" height="46" rx="7"/>
+    <rect x="329" y="223" width="147" height="46" rx="7"/>
+  </g>
+  <g stroke="var(--line)" stroke-width="1.4" fill="none" marker-end="url(#arrow)">
+    <path d="M145 51v23"/>
+    <path d="M145 124v23"/>
+    <path d="M145 197v23"/>
+    <path d="M287 173h39"/>
+    <path d="M402 197v23"/>
+  </g>
+  <g font-family="system-ui, sans-serif" text-anchor="middle" fill="var(--ink)" font-size="14" font-weight="650">
+    <text x="145" y="24">Vuer Sim</text>
+    <text x="145" y="97">Environment factory</text>
+    <text x="145" y="170">Vuer Env</text>
+    <text x="145" y="243">Policy or trainer</text>
+    <text x="402" y="170">Recorded state</text>
+    <text x="402" y="243">Playback</text>
+  </g>
+  <g font-family="system-ui, sans-serif" text-anchor="middle" fill="var(--muted)" font-size="11">
+    <text x="145" y="41">Scenes, robot parts, and asset pins</text>
+    <text x="145" y="114">Select a runtime, plain or managed task</text>
+    <text x="145" y="187">Spaces, reset, step, and wrappers</text>
+    <text x="145" y="260">Run one environment or a batch</text>
+    <text x="402" y="187">Timestamps and keys</text>
+    <text x="402" y="260">Inspect or load frames</text>
+  </g>
+</svg>

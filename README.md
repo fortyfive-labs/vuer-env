@@ -4,7 +4,7 @@
 simulators and real robots. It includes synchronous and asynchronous interfaces,
 spaces, wrappers, a registry, vector environments, streaming, and a remote client.
 
-See the [vuer-env documentation](https://vuer-env.dreamlake.ai/) for guides and
+See the [Vuer Lab documentation](https://vuer-lab.dreamlake.ai/) for guides and
 the API reference.
 
 Robot and simulator packages register their environments through the entry-point

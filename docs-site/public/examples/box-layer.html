@@ -1,0 +1,35 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Box placement in the XZ plane</title>
+<style>
+body{margin:0;font:14px system-ui;color:#223654;background:transparent;text-align:center}
+.dark{color:#dfe8ff}
+text[role]{cursor:pointer;text-decoration:underline}
+[aria-pressed=true]{fill:#5687ee;font-weight:bold}
+svg{display:block;margin:auto;width:100%;max-width:470px;height:222px;fill:currentColor}
+output{font:14px monospace}
+</style>
+
+<svg viewBox="0 0 380 222" role="img" aria-label="Box centre in metres. The override moves it 20 cm right and 20 cm up.">
+<path d="M80 18V194H340M80 54H320M80 94H320M140 18V194M180 18V194" stroke="currentColor" stroke-opacity=".22" fill="none"/>
+<text x="39" y="22">Z (m)</text><text x="44" y="59">0.7</text><text x="44" y="99">0.5</text>
+<text x="135" y="212">0</text><text x="170" y="212">0.2</text><text x="298" y="212">X (m)</text>
+<rect x="128" y="82" width="24" height="24" fill="none" stroke="currentColor" stroke-dasharray="3 3"/>
+<path d="M140 94L180 54" stroke="#698ae0" stroke-width="2"/>
+<text x="209" y="59">Override</text><text x="166" y="99">Base</text>
+<g id="box"><rect width="24" height="24" x="-12" y="-12" fill="#426dec" rx="2"/><circle r="3" fill="white"/></g>
+</svg>
+<output></output>
+<script>
+const buttons=document.querySelectorAll("svg text:nth-last-of-type(-n+2)")
+function select(i){
+ buttons.forEach((b,n)=>b.setAttribute('aria-pressed',Number(b.textContent==="Override")===i))
+ document.querySelector('#box').setAttribute('transform',i?'translate(180 54)':'translate(140 94)')
+ document.querySelector('output').textContent='/World/Box   '+(i?'(0.2, 0, 0.7)':'(0, 0, 0.5)')+' m'
+}
+buttons.forEach(b=>{const i=Number(b.textContent==="Override");b.setAttribute("role","button");b.setAttribute("tabindex","0");b.onclick=()=>select(i);b.onkeydown=e=>{if(e.key==="Enter"||e.key===" ")select(i)}})
+select(1)
+const root=parent.document.documentElement
+function theme(){document.body.classList.toggle('dark',root.dataset.theme==='dark')}
+new MutationObserver(theme).observe(root,{attributes:true,attributeFilter:['data-theme']})
+theme()
+</script></html>

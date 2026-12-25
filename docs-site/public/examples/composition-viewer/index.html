@@ -1,0 +1,1064 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Tool to wrist · Vuer Lab</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      :root {
+        color-scheme: light;
+        --paper: #fff;
+        --wash: #f4f7fb;
+        --line: #dae3ee;
+        --ink: #142237;
+        --gray: #54667d;
+        --blue: #066bbb;
+        --active: #e4f3ff;
+        --grid: #ccdaeb;
+        --canvas: #eef4fc;
+        --dot: #006cbf;
+        --amber: #a85000;
+        --violet: #7553cd;
+        --success: #086951;
+        --successbg: #e4f8ee;
+        --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+      }
+      :root.dark {
+        color-scheme: dark;
+        --paper: #121c2a;
+        --wash: #172436;
+        --line: #2c3a4f;
+        --ink: #ebf3ff;
+        --gray: #a0b3ca;
+        --blue: #53b6ff;
+        --active: #123958;
+        --grid: #26394e;
+        --canvas: #0d1623;
+        --dot: #23aaff;
+        --amber: #ffb052;
+        --violet: #bc9aff;
+        --success: #75e0b1;
+        --successbg: #123a33;
+      }
+      body {
+        margin: 0;
+        background: var(--wash);
+        color: var(--ink);
+        font:
+          14px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+      }
+      button {
+        cursor: pointer;
+        border: 1px solid var(--line);
+        color: inherit;
+        font: inherit;
+        font-weight: 550;
+        background: var(--paper);
+        padding: 8px 13px;
+        display: inline-flex;
+        gap: 7px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 8px;
+        white-space: nowrap;
+      }
+      button:hover,
+      button.active {
+        color: var(--blue);
+        background: var(--active);
+      }
+      button:focus-visible,
+      canvas:focus-visible {
+        outline: 3px solid #23aaff;
+        outline-offset: -3px;
+      }
+      svg {
+        width: 17px;
+        height: 17px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      header,
+      .row,
+      .rail,
+      .tools,
+      section h2,
+      .group {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      header {
+        padding: 13px 22px;
+        background: var(--paper);
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        width: 30px;
+        height: 30px;
+      }
+      strong {
+        font-size: 17px;
+        letter-spacing: -0.5px;
+      }
+      .subtitle {
+        color: var(--gray);
+        border-left: 1px solid var(--line);
+        margin-left: 8px;
+        padding-left: 17px;
+      }
+      .push {
+        margin-left: auto;
+      }
+      #open {
+        background: #086bbe;
+        color: #fff;
+        border-color: #086bbe;
+      }
+      #open:hover {
+        background: #005399;
+      }
+      #theme {
+        padding: 10px;
+      }
+      main {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 322px;
+        min-height: calc(100dvh - 65px);
+      }
+      aside {
+        background: var(--paper);
+        border-left: 1px solid var(--line);
+      }
+      section {
+        padding: 20px 22px;
+        border-bottom: 1px solid var(--line);
+      }
+      h1 {
+        font-size: 22px;
+        margin: 0;
+        letter-spacing: -0.7px;
+      }
+      h2 {
+        font-size: 14px;
+        font-weight: 650;
+        margin: 0 0 12px;
+      }
+      p {
+        margin: 6px 0;
+        color: var(--gray);
+        font-size: 13px;
+      }
+      small,
+      .micro {
+        font-family: var(--mono);
+        font-size: 11.5px;
+        color: var(--gray);
+      }
+      #name {
+        display: block;
+        overflow-wrap: anywhere;
+        margin-top: 6px;
+      }
+      #reset {
+        border: none;
+        padding: 0;
+        color: var(--blue);
+        font-size: 12px;
+      }
+      #viewport {
+        position: relative;
+        min-height: 530px;
+        background: var(--canvas);
+        overflow: hidden;
+        isolation: isolate;
+      }
+      canvas {
+        display: block;
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+        cursor: grab;
+        z-index: -1;
+      }
+      canvas:active {
+        cursor: grabbing;
+      }
+      .rail,
+      .tools {
+        position: absolute;
+        left: 17px;
+        right: 17px;
+        justify-content: space-between;
+        pointer-events: none;
+      }
+      .rail {
+        top: 18px;
+      }
+      .tools {
+        bottom: 17px;
+      }
+      .group,
+      .tools button,
+      .rail button {
+        pointer-events: auto;
+      }
+      .group {
+        padding: 3px;
+        gap: 2px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--paper);
+        box-shadow: 0 2px 7px #102b4d09;
+      }
+      .group button {
+        border: 0;
+        padding: 7px 10px;
+        border-radius: 7px;
+        font-size: 13px;
+      }
+      .group button.active {
+        background: var(--active);
+      }
+      .tools button {
+        min-width: 34px;
+      }
+      #hint {
+        font-size: 12px;
+        color: var(--gray);
+        text-align: center;
+      }
+      #caption {
+        font-size: 12px;
+        position: absolute;
+        top: 70px;
+        left: 21px;
+        color: var(--gray);
+        pointer-events: none;
+      }
+      #status {
+        display: inline-flex;
+        padding: 4px 9px;
+        background: var(--wash);
+        color: var(--gray);
+        font-weight: 600;
+        font-size: 12px;
+        border-radius: 6px;
+        gap: 7px;
+        align-items: center;
+      }
+      #status.good {
+        background: var(--successbg);
+        color: var(--success);
+      }
+      #status.warn {
+        color: var(--amber);
+      }
+      #status:before,
+      .key:before {
+        content: "";
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: currentColor;
+        display: inline-block;
+        flex: none;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        margin-top: 14px;
+      }
+      td,
+      th {
+        text-align: right;
+        font: 12px var(--mono);
+        padding: 7px 0 7px 4px;
+      }
+      td:first-child,
+      th:first-child {
+        text-align: left;
+        padding-left: 0;
+      }
+      th {
+        color: var(--gray);
+        font-weight: 500;
+      }
+      td {
+        border-top: 1px solid var(--line);
+      }
+      .key {
+        font:
+          13px -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .key:before {
+        background: var(--c);
+      }
+      label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 10px 0;
+        cursor: pointer;
+        font-size: 13px;
+      }
+      input {
+        accent-color: #0877ce;
+        width: 16px;
+        height: 16px;
+        margin: 0;
+      }
+      #error {
+        padding: 12px 20px;
+        color: var(--amber);
+        background: var(--paper);
+        overflow-wrap: anywhere;
+      }
+      #drop {
+        display: none;
+        position: fixed;
+        inset: 12px;
+        border: 3px dashed #23aaff;
+        background: var(--paper);
+        opacity: 0.95;
+        z-index: 10;
+        place-items: center;
+        font-size: 20px;
+        border-radius: 16px;
+        pointer-events: none;
+      }
+      body.drag #drop {
+        display: grid;
+      }
+      @media (max-width: 860px) {
+        .subtitle,
+        #hint {
+          display: none;
+        }
+        main {
+          grid-template-columns: minmax(0, 1fr) 286px;
+        }
+        section {
+          padding: 16px;
+        }
+        .rail,
+        .tools {
+          left: 10px;
+          right: 10px;
+        }
+        .group button {
+          padding: 7px;
+        }
+        .rail button {
+          font-size: 12px;
+        }
+        #caption {
+          left: 13px;
+        }
+      }
+      @media (max-width: 695px) {
+        main {
+          display: block;
+        }
+        header {
+          padding: 10px 13px;
+        }
+        #viewport {
+          height: 56dvh;
+          min-height: 400px;
+          max-height: 620px;
+        }
+        aside {
+          border-left: none;
+          border-top: 1px solid var(--line);
+        }
+        section {
+          padding: 16px 20px;
+        }
+        #caption {
+          top: 62px;
+        }
+        .rail {
+          top: 12px;
+        }
+        .tools {
+          bottom: 10px;
+        }
+        strong {
+          font-size: 16px;
+        }
+        .group button {
+          padding: 7px 8px;
+        }
+        #open {
+          font-size: 13px;
+        }
+        .rail button {
+          padding: 7px;
+        }
+        #layers {
+          display: flex;
+          gap: 13px;
+          flex-wrap: wrap;
+        }
+        label {
+          margin: 0;
+        }
+        label:last-child {
+          margin-bottom: 0;
+        }
+      }
+      @media (min-width: 696px) {
+        main {
+          height: calc(100dvh - 65px);
+          min-height: 480px;
+        }
+        #viewport {
+          min-height: 0;
+        }
+        aside {
+          overflow: auto;
+        }
+        section {
+          padding: 16px 20px;
+        }
+        #layers {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 12px;
+        }
+        label {
+          margin: 0;
+        }
+      }
+      @media (min-width: 696px) and (max-height: 740px) {
+        section {
+          padding: 12px 18px;
+        }
+        h2 {
+          margin-bottom: 8px;
+        }
+        td,
+        th {
+          padding: 6px 0 6px 3px;
+        }
+        table {
+          margin-top: 8px;
+        }
+      }
+      @media (max-width: 360px) {
+        .group button,
+        .rail button {
+          padding: 6px;
+        }
+        .rail {
+          gap: 4px;
+        }
+      }
+    
+      .inline header,.inline aside,.inline .rail,.inline .tools,.inline #joint-summary {display:none}
+      .inline,.inline body,.inline #viewport {background:transparent}
+      .inline main {display:block;min-height:0;height:auto}
+      .inline #viewport {height:100dvh;min-height:0;max-height:none}
+      .inline #caption {display:none}
+      #joint-summary {font:600 13px/18px system-ui;text-align:center;background:var(--paper);padding:3px 4px;height:42px;display:grid;align-content:center}
+      #joint-summary small {font-weight:400;font-size:12px}
+    </style>
+  </head>
+  <body>
+    <header>
+      <svg class="brand" viewBox="0 0 32 32" aria-hidden="true" stroke="none">
+        <path fill="#23aaff" stroke="none" d="M1 5h8l7 13 7-13h8L16 30z" />
+        <path fill="#0073d2" stroke="none" d="M11 4h10l-5 10z" />
+      </svg>
+      <strong>Vuer Lab</strong><span class="subtitle">Composition viewer</span>
+      <button id="theme" class="push" title="Switch theme" aria-label="Switch theme">
+        <svg viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path fill="currentColor" d="M12 3a9 9 0 0 0 0 18Z" />
+        </svg>
+      </button>
+      <button id="open">
+        <svg viewBox="0 0 24 24"><path d="M3 19v-5m18 0v5H3M12 14V3m-5 5 5-5 5 5" /></svg>Open JSON
+      </button>
+      <input hidden type="file" id="file" accept=".json,application/json" />
+    </header>
+    <div hidden id="error" role="alert"></div>
+    <main>
+      <div id="viewport">
+        <canvas
+          id="view"
+          tabindex="0"
+          aria-label="Orbit the scene by dragging or using arrow keys. Use plus and minus to zoom."
+        ></canvas>
+        <div class="rail">
+          <div class="group" id="modes" aria-label="Stage"></div>
+          <button id="scope">Full scene</button>
+        </div>
+        <div id="caption"></div>
+        <div class="tools">
+          <div class="micro" id="scale"></div>
+          <span id="hint">Drag to orbit · Scroll to zoom</span>
+          <div class="group">
+            <button id="out" aria-label="Zoom out">−</button
+            ><button id="in" aria-label="Zoom in">+</button>
+            <button id="fit" title="Reset camera" aria-label="Reset camera">
+              <svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5" /></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      <aside>
+        <section>
+          <h1 id="title">Tool to wrist</h1>
+          <p id="description"></p>
+          <div class="row">
+            <small id="name">viewer.json</small
+            ><button id="reset" class="push" hidden>Use sample</button>
+          </div>
+        </section>
+        <section>
+          <h2>Joint alignment</h2>
+          <div id="status" role="status"></div>
+          <p id="delta"></p>
+          <table>
+            <thead>
+              <tr>
+                <th>World · m</th>
+                <th>X</th>
+                <th>Y</th>
+                <th>Z</th>
+              </tr>
+            </thead>
+            <tbody id="positions"></tbody>
+          </table>
+        </section>
+        <section>
+          <h2>Visible layers</h2>
+          <div id="layers">
+            <label><input type="checkbox" id="housing" checked />Housing</label>
+            <label><input type="checkbox" id="axes" checked />Frames</label>
+            <label><input type="checkbox" id="labels" checked />Labels</label>
+            <label><input type="checkbox" id="grid" checked />Grid</label>
+          </div>
+        </section>
+        <section>
+          <h2>Local build</h2>
+          <p>Drop a viewer JSON file here or use Open JSON. Files stay in this browser.</p>
+        </section>
+      </aside>
+    </main>
+    <div id="drop">Drop viewer JSON</div>
+    <!-- prettier-ignore -->
+    <script id="sample" type="application/json">{"units":"m","up":"Z","scenes":{"layout":{"parts":[{"name":"/World/Left/Housing","shape":"box","dimensions":[0.1,0.1,0.1],"pose":[-0.3,0.0,0.0,0.0,0.0,0.0,1.0],"role":"tool","rgb":[0.55,0.64,0.78]},{"name":"/World/Right/Housing","shape":"box","dimensions":[0.1,0.1,0.1],"pose":[0.3,0.0,0.0,0.0,0.0,0.0,1.0],"role":"tool","rgb":[0.14,0.6,0.97]}],"frames":[{"name":"left","pose":[-0.3,0.0,0.0,0.0,0.0,0.0,1.0]},{"name":"tool","pose":[0.3,0.0,0.0,0.0,0.0,0.0,1.0]},{"name":"wrist","pose":[0.3,0.0,0.5,0.0,0.0,0.0,1.0]}]},"straight":{"parts":[{"name":"/World/Left/Housing","shape":"box","dimensions":[0.1,0.1,0.1],"pose":[-0.3,0.0,0.0,0.0,0.0,0.0,1.0],"role":"tool","rgb":[0.55,0.64,0.78]},{"name":"/World/Right/Housing","shape":"box","dimensions":[0.1,0.1,0.1],"pose":[0.3,0.0,0.48,0.0,0.0,0.0,1.0],"role":"tool","rgb":[0.14,0.6,0.97]}],"frames":[{"name":"left","pose":[-0.3,0.0,0.0,0.0,0.0,0.0,1.0]},{"name":"tool","pose":[0.3,0.0,0.48,0.0,0.0,0.0,1.0]},{"name":"wrist","pose":[0.3,0.0,0.5,0.0,0.0,0.0,1.0]},{"name":"socket","pose":[0.3,0.0,0.530000000745058,0.0,0.0,0.0,1.0]},{"name":"offset","pose":[0.3,0.0,0.5299999993294477,0.0,0.0,0.0,1.0]}]},"rotated":{"parts":[{"name":"/World/Left/Housing","shape":"box","dimensions":[0.1,0.1,0.1],"pose":[-0.3,0.0,0.0,0.0,0.0,0.0,1.0],"role":"tool","rgb":[0.55,0.64,0.78]},{"name":"/World/Right/Housing","shape":"box","dimensions":[0.1,0.1,0.1],"pose":[0.25,-0.03,0.5,0.0,0.7071067811865475,0.0,0.7071067811865476],"role":"tool","rgb":[0.14,0.6,0.97]}],"frames":[{"name":"left","pose":[-0.3,0.0,0.0,0.0,0.0,0.0,1.0]},{"name":"tool","pose":[0.25,-0.03,0.5,0.0,0.7071067811865475,0.0,0.7071067811865476]},{"name":"wrist","pose":[0.3,0.0,0.5,0.7071067811865475,0.0,0.0,0.7071067811865476]},{"name":"socket","pose":[0.30000000074505806,-0.03,0.5,0.5,0.4999999999999999,0.5000000000000001,0.5]},{"name":"offset","pose":[0.3,-0.029999999329447746,0.5,0.4999999999999999,0.5000000000000001,0.5,0.5]}]}}}</script>
+    <script>
+      "use strict";
+      const $ = (id) => document.getElementById(id),
+        canvas = $("view"),
+        ctx = canvas.getContext("2d");
+      const sample = JSON.parse($("sample").textContent);
+      const add = (a, b) => a.map((v, i) => v + b[i]),
+        mul = (a, s) => a.map((v) => v * s),
+        sub = (a, b) => add(a, mul(b, -1)),
+        dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
+      const cross = ([a, b, c], [d, e, f]) => [b * f - c * e, c * d - a * f, a * e - b * d];
+      const xyz = (p) => p.pose.slice(0, 3);
+      const unit = (p) => mul(p, 1 / Math.hypot(...p));
+      function spin(p, v) {
+        const q = unit(p.pose.slice(3)),
+          u = q.slice(0, 3);
+        return add(v, mul(cross(u, add(cross(u, v), mul(v, q[3]))), 2));
+      }
+      const color = (n) =>
+        getComputedStyle(document.documentElement)
+          .getPropertyValue("--" + n)
+          .trim();
+      const frameColor = { tool: "dot", wrist: "amber", left: "gray", socket: "violet", offset: "blue" };
+      const names = {
+        tool: "Right tool",
+        left: "Left tool",
+        wrist: "Wrist",
+        socket: "Socket",
+        offset: "Offset",
+      };
+      let data, scene, mode, frames, aligned, focus, zoom, yaw, pitch;
+      function camera() {
+        yaw = 0.61;
+        pitch = 0.43;
+        zoom = 1;
+        draw();
+      }
+      function setMode(key) {
+        mode = key;
+        scene = data.scenes[key];
+        frames = Object.fromEntries(scene.frames.map((f) => [f.name, f]));
+        const { socket, offset } = frames;
+        // Opposite quaternion signs represent the same orientation.
+        const pos = socket && offset ? Math.hypot(...sub(xyz(socket), xyz(offset))) : null;
+        const ang =
+          pos === null
+            ? null
+            : 2 *
+              Math.acos(
+                Math.min(1, Math.abs(dot(unit(socket.pose.slice(3)), unit(offset.pose.slice(3))))),
+              );
+        aligned = pos !== null && pos < 1e-6 && ang < 1e-6;
+        $("status").className = pos === null ? "" : aligned ? "good" : "warn";
+        $("status").textContent =
+          pos === null ? "No fixed joint" : aligned ? "Frames coincide" : "Frames differ";
+        $("delta").textContent =
+          pos === null
+            ? "The two tools are placed independently."
+            : (pos * 1000).toFixed(3) + " mm separation · " + ((ang * 180) / Math.PI).toFixed(3) + "°";
+        $("description").textContent =
+          key === "layout"
+            ? "Two instances share the same housing."
+            : key === "straight"
+              ? "The right tool sits upright on the wrist."
+              : "The wrist and tool rotate about different axes.";
+        $("caption").textContent =
+          { layout: "layout", straight: "mounted", rotated: "rotated" }[key] + ".usda";
+        if (inline) {
+          const detail = document.createElement("small");
+          detail.textContent = $("delta").textContent;
+          $("joint-summary").replaceChildren(
+            (pos === null ? "Layout" : "Fixed joint") + " · " + $("status").textContent, detail);
+        }
+        $("positions").replaceChildren();
+        for (const f of scene.frames) {
+          const row = $("positions").insertRow(),
+            a = document.createElement("span");
+          a.className = "key";
+          a.style.setProperty("--c", color(frameColor[f.name]));
+          a.textContent = names[f.name];
+          row.insertCell().append(a);
+          for (const x of xyz(f))
+            row.insertCell().textContent = (Math.abs(x) < 0.0005 ? 0 : x).toFixed(3);
+        }
+        for (const b of $("modes").children) {
+          b.classList.toggle("active", b.dataset.key === mode);
+          b.setAttribute("aria-pressed", b.dataset.key === mode);
+        }
+        focus = key !== "layout";
+        $("scope").hidden = key === "layout";
+        zoom = 1;
+        draw();
+      }
+      function load(d, file) {
+        const vec = (a, n) =>
+          Array.isArray(a) && a.length === n && a.every((v) => Number.isFinite(v) && Math.abs(v) < 1e6);
+        if (d?.up !== "Z" || d.units !== "m" || !d.scenes)
+          throw Error("Expected Z-up coordinates in metres.");
+        const keys = ["layout", "straight", "rotated"].filter((k) => Object.hasOwn(d.scenes, k));
+        if (!keys.length) throw Error("No layout, straight or rotated stage found.");
+        for (const k of keys) {
+          const { parts, frames } = d.scenes[k];
+          if (
+            !Array.isArray(parts) ||
+            !parts.length ||
+            parts.length > 500 ||
+            !Array.isArray(frames) ||
+            frames.length > 5
+          )
+            throw Error("Check the parts and frames lists.");
+          for (const p of [...parts, ...frames])
+            if (!vec(p.pose, 7) || Math.hypot(...p.pose.slice(3)) < 1e-10)
+              throw Error("Invalid pose. Expected position and xyzw quaternion.");
+          for (const p of parts)
+            if (
+              p.shape !== "box" ||
+              !vec(p.dimensions, 3) ||
+              p.dimensions.some((x) => x <= 0) ||
+              !vec(p.rgb, 3) ||
+              p.rgb.some((x) => x < 0 || x > 1)
+            )
+              throw Error("Expected boxes with positive dimensions and RGB values from 0 to 1.");
+          if (
+            frames.some((f) => typeof f.name !== "string" || !Object.hasOwn(names, f.name)) ||
+            frames.some((f) => f.name === "socket") !== frames.some((f) => f.name === "offset") ||
+            new Set(frames.map((f) => f.name)).size !== frames.length ||
+            !["wrist", "tool"].every((n) => frames.some((f) => f.name === n))
+          )
+            throw Error("Check frame names. Include wrist and tool.");
+        }
+        data = d;
+        $("modes").replaceChildren();
+        for (const key of keys) {
+          const b = document.createElement("button");
+          b.dataset.key = key;
+          b.textContent = key[0].toUpperCase() + key.slice(1);
+          b.onclick = () => setMode(key);
+          $("modes").append(b);
+        }
+        $("name").textContent = file || "viewer.json";
+        $("reset").hidden = !file;
+        $("error").hidden = true;
+        yaw = 0.61;
+        pitch = 0.43;
+        setMode(keys.at(-1));
+      }
+      // Orthographic view with a Z-up orbit and a world-space scale bar.
+      function draw() {
+        if (!scene) return;
+        const w = canvas.clientWidth,
+          h = canvas.clientHeight,
+          dpr = Math.min(3, devicePixelRatio || 1);
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        ctx.scale(dpr, dpr);
+        $("scope").textContent = focus ? "Full scene" : "Joint detail";
+        const axes = [
+            [1, 0, 0],
+            [0, 1, 0],
+            [0, 0, 1],
+          ],
+          inks = ["#e34d58", "#1aa381", "#238fff"];
+        const right = [Math.cos(yaw), Math.sin(yaw), 0],
+          eye = [right[1] * Math.cos(pitch), -right[0] * Math.cos(pitch), Math.sin(pitch)],
+          up = cross(eye, right);
+        const points = scene.frames.filter((f) => !focus || f.name !== "left").map(xyz);
+        const corners = scene.parts.map((p) =>
+          Array.from({ length: 8 }, (_, i) =>
+            add(
+              xyz(p),
+              spin(
+                p,
+                p.dimensions.map((x, j) => x * (i & (1 << j) ? 0.5 : -0.5)),
+              ),
+            ),
+          ),
+        );
+        corners.forEach((box, i) => {
+          if (!focus || scene.parts[i].name !== "/World/Left/Housing") points.push(...box);
+        });
+        const span = axes.map((_, j) => points.map((p) => p[j])),
+          lo = span.map((a) => Math.min(...a)),
+          hi = span.map((a) => Math.max(...a));
+        const center = mul(add(lo, hi), 0.5),
+          radius = Math.max(1e-5, Math.hypot(...sub(hi, lo)) * 0.5);
+        const scale = ((zoom * Math.min(w - 42, h - 152)) / radius) * 0.41;
+        const project = (p) => {
+          const v = sub(p, center);
+          return [w / 2 + dot(v, right) * scale, h / 2 + 9 - dot(v, up) * scale, dot(v, eye)];
+        };
+        const dark = document.documentElement.classList.contains("dark");
+        const baseStep = 10 ** Math.floor(Math.log10(65 / scale));
+        const step = baseStep * (65 / scale / baseStep >= 5 ? 5 : 65 / scale / baseStep >= 2 ? 2 : 1);
+        function line(a, b, c, width = 1, dash = []) {
+          ctx.beginPath();
+          ctx.moveTo(a[0], a[1]);
+          ctx.lineTo(b[0], b[1]);
+          ctx.strokeStyle = c;
+          ctx.lineWidth = width;
+          ctx.setLineDash(dash);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        function circle(p, r, c, border, lw = 1.5) {
+          ctx.beginPath();
+          ctx.arc(p[0], p[1], r, 0, Math.PI * 2);
+          ctx.fillStyle = c;
+          ctx.fill();
+          if (border) {
+            ctx.strokeStyle = border;
+            ctx.lineWidth = lw;
+            ctx.stroke();
+          }
+        }
+        if ($("grid").checked) {
+          const n = Math.min(170, Math.ceil(Math.max(w, h) / (step * scale)) * 2),
+            base = focus ? lo[2] : 0;
+          const origin = [
+              Math.round(center[0] / step) * step,
+              Math.round(center[1] / step) * step,
+              base,
+            ],
+            gridColor = color("grid");
+          for (let i = -n; i <= n; i++)
+            for (let j = 0; j < 2; j++) {
+              let start = add(origin, mul(axes[j], step * i)),
+                end = mul(axes[1 - j], step * n);
+              line(
+                project(add(start, end)),
+                project(sub(start, end)),
+                gridColor,
+                i % 5 === 0 ? 1.2 : 0.55,
+              );
+            }
+        }
+        function triad(p, vectors, length, legend = false) {
+          vectors.forEach((vec, i) => {
+            const pt = [p[0] + dot(vec, right) * length, p[1] - dot(vec, up) * length];
+            line(p, pt, inks[i], legend ? 2 : 2.5);
+            circle(pt, legend ? 8 : 2.5, inks[i]);
+            if (legend) {
+              ctx.fillStyle = "#fff";
+              ctx.font = "600 10px sans-serif";
+              ctx.textAlign = "center";
+              ctx.fillText("XYZ"[i], pt[0], pt[1] + 3.4);
+            }
+          });
+        }
+        // Draw both sides of the translucent boxes from far to near.
+        const faces = [];
+        if ($("housing").checked) {
+          corners.forEach((box, i) => {
+            let p = scene.parts[i];
+            if (focus && p.name === "/World/Left/Housing") return;
+            for (let j = 0; j < 3; j++)
+              for (const sign of [-1, 1]) {
+                const normal = spin(p, mul(axes[j], sign)),
+                  facing = dot(normal, eye);
+                const k = (j + 1) % 3,
+                  l = (j + 2) % 3,
+                  b = sign === 1 ? 1 << j : 0;
+                const poly = [b, b | (1 << k), b | (1 << k) | (1 << l), b | (1 << l)].map((x) =>
+                  project(box[x]),
+                );
+                const brightness = 0.84 + dot(normal, [-0.23, -0.26, 0.65]) * 0.42;
+                faces.push({
+                  poly,
+                  visible: facing > 0,
+                  depth: poly.reduce((a, v) => a + v[2], 0),
+                  rgb: p.rgb.map((v) => Math.floor(Math.min(255, 255 * v * brightness))),
+                });
+              }
+          });
+          for (const { poly, visible, rgb } of faces.sort((a, b) => a.depth - b.depth)) {
+            ctx.beginPath();
+            poly.forEach(([x, y]) => ctx.lineTo(x, y));
+            ctx.closePath();
+            ctx.fillStyle = "rgba(" + rgb + "," + (visible ? 0.72 : 0.09) + ")";
+            ctx.fill();
+            ctx.strokeStyle = visible
+              ? dark
+                ? "#addfff"
+                : "#117acb"
+              : dark
+                ? "#b3ddff88"
+                : "#246fb689";
+            ctx.lineWidth = visible ? 1.2 : 0.8;
+            ctx.setLineDash(visible ? [] : [5, 4]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        }
+        const coords = Object.fromEntries(scene.frames.map((f) => [f.name, project(xyz(f))]));
+        if ($("axes").checked) {
+          if (frames.socket) {
+            line(coords.tool, coords.socket, "#fff", 1.9, [5, 4]);
+            line(coords.wrist, coords.offset, color("amber"), 2.4, [5, 4]);
+          }
+          for (const f of scene.frames) {
+            if ((focus && f.name === "left") || (aligned && f.name === "offset")) continue;
+            const p = coords[f.name],
+              ink = color(frameColor[f.name]);
+            triad(
+              p,
+              axes.map((a) => spin(f, a)),
+              focus ? Math.min(44, w * 0.061) : 17,
+            );
+            if (f.name === "socket" && aligned) circle(p, 10, color("paper"), color("blue"), 2);
+            circle(p, 5, ink, "#fff", 1.9);
+          }
+        }
+        if ($("labels").checked) {
+          const occupied = [];
+          for (const f of scene.frames) {
+            const k = f.name;
+            if ((focus && k === "left") || (aligned && k === "offset")) continue;
+            const p = coords[k];
+            if (p[0] < 0 || p[0] > w || p[1] < 0 || p[1] > h) continue;
+            let text = aligned && k === "socket" ? "Socket + offset" : names[k];
+            ctx.font = "600 " + (w < 480 ? 11 : 12) + "px sans-serif";
+            const bw = Math.ceil(ctx.measureText(text).width) + 28;
+            const side = k === "left" || (k === "tool" && focus) ? -1 : 1;
+            let x = Math.max(
+              10,
+              Math.min(w - bw - 10, p[0] + side * Math.min(132, 0.22 * w) - (side < 0 ? bw : 0)),
+            );
+            const direction =
+              mode === "straight" && focus
+                ? k === "socket"
+                  ? -1
+                  : 1
+                : k === "wrist"
+                  ? -1
+                  : k === "tool" && focus
+                    ? -0.57
+                    : 1;
+            let y = Math.max(128, Math.min(h - 86, p[1] + direction * Math.min(95, 0.14 * h)));
+            for (
+              let n = 0;
+              n < 10 &&
+              occupied.some(([u, v, b]) => Math.abs(y - v) < 30 && x < u + b + 5 && u < x + bw + 5);
+              n++
+            ) {
+              y += 33;
+              if (y > h - 77) y = 128;
+            }
+            occupied.push([x, y, bw]);
+            const tip = [side < 0 ? x + bw : x, y];
+            line(p, tip, dark ? "#d5e9ff" : "#345675", 1.1);
+            if (!$("axes").checked) circle(p, 3, color(frameColor[k]));
+            ctx.fillStyle = color("paper");
+            ctx.beginPath();
+            ctx.roundRect(x, y - 13, bw, 26, 6);
+            ctx.fill();
+            ctx.strokeStyle = color("line");
+            ctx.stroke();
+            circle([x + 10, y], 3.2, color(frameColor[k]));
+            ctx.textAlign = "left";
+            ctx.fillStyle = color("ink");
+            ctx.fillText(text, x + 18, y + 4);
+          }
+        }
+        triad([w - 52, 103], axes, 28, true);
+        line([18, h - 55], [18 + step * scale, h - 55], color("gray"), 1.5);
+        for (const x of [18, 18 + step * scale]) line([x, h - 58], [x, h - 52], color("gray"));
+        $("scale").textContent = Number((step * 1000).toPrecision(3)) + " mm";
+      }
+      function orbit(dx, dy) {
+        yaw -= dx * 0.009;
+        pitch = Math.max(-1.51, Math.min(1.51, pitch + dy * 0.009));
+        draw();
+      }
+      function magnify(f) {
+        zoom = Math.max(0.3, Math.min(5, zoom * f));
+        draw();
+      }
+      const fingers = new Map();
+      canvas.onpointerdown = (e) => {
+        canvas.setPointerCapture(e.pointerId);
+        fingers.set(e.pointerId, [e.clientX, e.clientY]);
+      };
+      canvas.onpointermove = (e) => {
+        if (!fingers.has(e.pointerId)) return;
+        const old = fingers.get(e.pointerId),
+          next = [e.clientX, e.clientY];
+        fingers.set(e.pointerId, next);
+        if (fingers.size === 1) orbit(...sub(next, old));
+        else if (fingers.size === 2) {
+          const other = [...fingers.values()].find((p) => p !== next);
+          magnify(Math.hypot(...sub(next, other)) / Math.max(1, Math.hypot(...sub(old, other))));
+        }
+      };
+      canvas.onlostpointercapture =
+        canvas.onpointercancel =
+        canvas.onpointerup =
+          (e) => fingers.delete(e.pointerId);
+      canvas.onwheel = (e) => { if (inline) return;
+        e.preventDefault();
+        magnify(Math.exp(-e.deltaY * 0.0015));
+      };
+      canvas.onkeydown = (e) => {
+        const keys = {
+          ArrowLeft: () => orbit(-12, 0),
+          ArrowRight: () => orbit(12, 0),
+          ArrowUp: () => orbit(0, 12),
+          ArrowDown: () => orbit(0, -12),
+          "+": () => magnify(1.2),
+          "-": () => magnify(0.8),
+          Home: camera,
+        };
+        if (Object.hasOwn(keys, e.key)) {
+          e.preventDefault();
+          keys[e.key]();
+        }
+      };
+      $("fit").onclick = camera;
+      $("out").onclick = () => magnify(0.8);
+      $("in").onclick = () => magnify(1.25);
+      $("scope").onclick = () => {
+        focus = !focus;
+        zoom = 1;
+        draw();
+      };
+      $("layers").onchange = draw;
+      $("theme").onclick = () => {
+        document.documentElement.classList.toggle("dark");
+        for (const [i, k] of [...document.querySelectorAll(".key")].entries())
+          k.style.setProperty("--c", color(frameColor[scene.frames[i].name]));
+        draw();
+      };
+      $("open").onclick = () => $("file").click();
+      $("file").onchange = (e) => {
+        read(e.target.files[0]);
+        e.target.value = "";
+      };
+      $("reset").onclick = () => load(sample);
+      async function read(file) {
+        if (!file) return;
+        try {
+          if (file.size > 2e6) throw Error("Use a build under 2 MB.");
+          load(JSON.parse(await file.text()), file.name);
+        } catch (e) {
+          $("error").textContent = "Cannot open this build. " + e.message;
+          $("error").hidden = false;
+        }
+      }
+      window.ondragover = (e) => {
+        e.preventDefault();
+        document.body.classList.add("drag");
+      };
+      window.ondragleave = (e) => {
+        if (!e.relatedTarget) document.body.classList.remove("drag");
+      };
+      window.ondrop = (e) => {
+        e.preventDefault();
+        document.body.classList.remove("drag");
+        read(e.dataTransfer.files[0]);
+      };
+      document.documentElement.classList.toggle(
+        "dark",
+        matchMedia("(prefers-color-scheme: dark)").matches,
+      );
+      const inline = new URLSearchParams(location.search).has("embed");
+      if (inline) {
+        document.documentElement.classList.add("inline");
+        const bar = document.createElement("div");
+        bar.id = "joint-summary";
+        bar.setAttribute("role", "status");
+        document.querySelector("main").after(bar);
+        const root = parent.document.documentElement;
+        function theme() {
+          document.documentElement.classList.toggle("dark",root.dataset.theme === "dark");
+          draw();
+        }
+        new MutationObserver(theme).observe(root,{attributes:true,attributeFilter:["data-theme"]});
+        theme();
+      }
+      load(sample);
+      if (inline) {
+        setMode("straight");
+        let start;
+        canvas.addEventListener("pointerdown", e=>{start=[e.clientX,e.clientY]});
+        canvas.addEventListener("click", e=>{
+          if(start && Math.hypot(e.clientX-start[0],e.clientY-start[1])<4)
+            setMode({layout:"straight",straight:"rotated",rotated:"layout"}[mode]);
+        });
+      }
+      new ResizeObserver(draw).observe(canvas);
+    </script>
+  </body>
+</html>

@@ -1,0 +1,912 @@
+diff --git a/dist/components/CodeBlock.js b/dist/components/CodeBlock.js
+index 79ca134cbdeb37e165ec9ee369d17948b0175b4b..0ab756460e427be50ed052b7a4ac2c19e22dc484 100644
+--- a/dist/components/CodeBlock.js
++++ b/dist/components/CodeBlock.js
+@@ -1,5 +1,5 @@
+ import { jsxs, Fragment, jsx } from "react/jsx-runtime";
+-import { useContext, useRef, useState } from "react";
++import { useContext, useRef, useState, useEffect } from "react";
+ import { CodeTabsContext } from "./code-tabs-context.js";
+ import { useLineNumbers } from "../lib/use-line-numbers.js";
+ import { copyWithGlyphBurst } from "../lib/glyph-burst.js";
+@@ -26,6 +26,9 @@ function CodeBlock({ children, filename, lang }) {
+   const wrapRef = useRef(null);
+   const [copied, setCopied] = useState(false);
+   const [wrap, setWrap] = useState(false);
++  useEffect(() => {
++    setWrap(window.matchMedia("(max-width: 767px)").matches);
++  }, []);
+   const [showLines, setShowLines] = useLineNumbers();
+   function copy(button) {
+     const el = wrapRef.current?.querySelector("pre code");
+diff --git a/dist/components/ContinuousReading.js b/dist/components/ContinuousReading.js
+index 228814ac4c81de134729994650c890215f8844d6..a8a643c31c498651de38493117502c8e6b40c996 100644
+--- a/dist/components/ContinuousReading.js
++++ b/dist/components/ContinuousReading.js
+@@ -2,7 +2,6 @@ import { jsxs, jsx } from "react/jsx-runtime";
+ import { useRef, useState, useEffect } from "react";
+ import { navigate } from "vike/client/router";
+ import { nextReadingPage, ReadingPageContext, pageLoader } from "../lib/reading.js";
+-import { DocFooter } from "./DocFooter.js";
+ const QUIET_MS = 260;
+ const WHEEL_DISTANCE = 180;
+ const TOUCH_DISTANCE = 120;
+@@ -260,7 +259,6 @@ function ContinuousReading({
+         className: "doc-reading-footer",
+         style: { "--reading-progress": 0 },
+         children: [
+-          /* @__PURE__ */ jsx(DocFooter, { nextPage: next }),
+           error && /* @__PURE__ */ jsxs("p", { role: "status", className: "doc-reading-error", children: [
+             "Could not load the next page.",
+             " ",
+diff --git a/dist/components/DocFooter.js b/dist/components/DocFooter.js
+index 1e9b98815c994c415b5443bcaa88581c34027fd2..ba2b49398d6b9e089fd61168956f085637876da7 100644
+--- a/dist/components/DocFooter.js
++++ b/dist/components/DocFooter.js
+@@ -1,62 +1,49 @@
+-import { jsxs, jsx } from "react/jsx-runtime";
++import { useEffect, useRef, useState } from "react";
++import { Fragment, jsxs, jsx } from "react/jsx-runtime";
+ import { useDocPath } from "../lib/reading.js";
+-import { getAdjacentPages } from "../lib/navigation.js";
++import { groupedPages, groupedVisiblePages, normalizePath } from "../lib/navigation.js";
++import { tabForUrl } from "../lib/tabs.js";
+ import { useHiddenToggle } from "../lib/use-hidden-toggle.js";
+-const LINK = {
+-  display: "flex",
+-  flexDirection: "column",
+-  gap: 4,
+-  padding: "12px 14px",
+-  border: "1px solid var(--color-doc-template-faint)",
+-  borderRadius: "var(--radius-doc-template)",
+-  textDecoration: "none",
+-  background: "var(--color-doc-template-panel)",
+-  transition: "border-color 0.15s ease"
+-};
+-const LABEL = {
+-  fontFamily: "var(--font-doc-template-mono)",
+-  fontSize: 10,
+-  letterSpacing: "0.12em",
+-  textTransform: "uppercase",
+-  color: "var(--color-doc-template-muted)"
+-};
+-function DocFooter({
+-  nextPage
+-} = {}) {
+-  const urlPathname = useDocPath();
++
++function DocFooter() {
++  const path = normalizePath(useDocPath());
+   const [showHidden] = useHiddenToggle();
+-  const { prev, next: adjacentNext } = getAdjacentPages(urlPathname, {
+-    includeHidden: showHidden
+-  });
+-  const next = nextPage ?? adjacentNext;
++  const tab = tabForUrl(path);
++  const groups = showHidden ? groupedPages : groupedVisiblePages;
++  const pages = groups.flatMap((group) => group.items).filter((page) => tabForUrl(page.path) === tab);
++  const index = pages.findIndex((page) => page.path === path);
++
++  const prev = pages[index - 1];
++  const next = index < 0 ? undefined : pages[index + 1];
++  const boundary = useRef(null);
++  const [expanded, setExpanded] = useState(false);
++  const hasLinks = Boolean(prev || next);
++  useEffect(() => {
++    const marker = boundary.current;
++    if (!marker) return;
++    const observer = new IntersectionObserver(([entry]) => {
++      setExpanded(entry.isIntersecting || entry.boundingClientRect.top < 0);
++    }, { rootMargin: "0px 0px -16px" });
++    observer.observe(marker);
++    return () => observer.disconnect();
++  }, [path, hasLinks]);
+   if (!prev && !next) return null;
+-  return /* @__PURE__ */ jsxs("nav", { "aria-label": "Page navigation", className: "doc-page-navigation", children: [
+-    prev ? /* @__PURE__ */ jsxs(
+-      "a",
+-      {
+-        href: prev.path,
+-        style: LINK,
+-        className: "doc-page-prev hover:[border-color:var(--color-doc-template-accent)]",
+-        children: [
+-          /* @__PURE__ */ jsx("span", { style: LABEL, children: "← Prev" }),
+-          /* @__PURE__ */ jsx("span", { style: { fontSize: 14, fontWeight: 600 }, children: prev.title })
+-        ]
+-      }
+-    ) : /* @__PURE__ */ jsx("span", {}),
+-    next ? /* @__PURE__ */ jsxs(
+-      "a",
+-      {
+-        href: next.path,
+-        style: { ...LINK, textAlign: "right" },
+-        className: "doc-page-next hover:[border-color:var(--color-doc-template-accent)]",
+-        children: [
+-          /* @__PURE__ */ jsx("span", { style: LABEL, children: "Next →" }),
+-          /* @__PURE__ */ jsx("span", { style: { fontSize: 14, fontWeight: 600 }, children: next.title })
+-        ]
+-      }
+-    ) : /* @__PURE__ */ jsx("span", {})
+-  ] });
++  return jsxs(Fragment, { children: [
++    jsx("span", { ref: boundary, "aria-hidden": true, className: "doc-page-navigation-boundary" }),
++    jsxs("nav", { "aria-label": "Page navigation", className: "doc-page-navigation doc-page-navigation-floating", "data-expanded": expanded, children: [
++    prev ? jsxs("a", {
++      href: prev.path,
++      className: "doc-page-prev",
++      "aria-label": `Previous page, ${prev.title}`,
++      children: [jsx("span", { "aria-hidden": true, children: "←" }), jsx("span", { className: "doc-page-link-title", children: prev.title })]
++    }) : jsx("span", {}),
++    next ? jsxs("a", {
++      href: next.path,
++      className: "doc-page-next",
++      "aria-label": `Next page, ${next.title}`,
++      children: [jsx("span", { className: "doc-page-link-title", children: next.title }), jsx("span", { "aria-hidden": true, children: "→" })]
++    }) : jsx("span", {})
++  ] })] });
+ }
+-export {
+-  DocFooter
+-};
++
++export { DocFooter };
+diff --git a/dist/components/TOC.js b/dist/components/TOC.js
+index cf8a546f9163c522f8d682889104ab8f8467dab1..49325152e1b050f0275d4ed90eed5edeb7b1e86e 100644
+--- a/dist/components/TOC.js
++++ b/dist/components/TOC.js
+@@ -1,5 +1,6 @@
+ import { jsx, jsxs } from "react/jsx-runtime";
+-import { useState, useRef, useEffect, useMemo } from "react";
++import { useState, useRef, useEffect, useMemo, useId } from "react";
++import { ChevronLeft } from "lucide-react";
+ import { OutlineRail } from "../vendor/@dreamlake/uikit/src/components/OutlineRail/OutlineRail.js";
+ import { outlinePosition } from "../vendor/@dreamlake/uikit/src/components/OutlineRail/geometry.js";
+ import { useDocPath } from "../lib/reading.js";
+@@ -7,6 +8,7 @@ import { normalizePath, findPage } from "../lib/navigation.js";
+ import { siteConfig } from "../site-config.js";
+ import { useHiddenToggle } from "../lib/use-hidden-toggle.js";
+ const TOC_KEY_PREFIX = "toc-collapsed:";
++const TOC_PANEL_KEY = "dockit:toc-collapsed";
+ function animateScrollTo(targetY) {
+   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+     window.scrollTo(0, targetY);
+@@ -49,6 +51,20 @@ function scrollToHeading(e, id) {
+   history.replaceState(history.state, "", `#${id}`);
+ }
+ function TOC() {
++  const contentsId = useId();
++  const [collapsed, setCollapsed] = useState(false);
++  useEffect(() => {
++    try {
++      setCollapsed(localStorage.getItem(TOC_PANEL_KEY) === "true");
++    } catch {}
++  }, []);
++  function togglePanel() {
++    const next = !collapsed;
++    setCollapsed(next);
++    try {
++      localStorage.setItem(TOC_PANEL_KEY, String(next));
++    } catch {}
++  }
+   const urlPathname = useDocPath();
+   const currentPath = normalizePath(urlPathname);
+   const [showDeveloperLinks] = useHiddenToggle();
+@@ -336,29 +352,35 @@ function TOC() {
+     "aside",
+     {
+       "aria-label": "On this page",
++      "data-toc-collapsed": collapsed || void 0,
+       className: "doc-toc hidden lg:block sticky overflow-y-auto",
+       style: {
+         top: 40,
+         height: "calc(100vh - 40px)",
+-        padding: "32px 22px 32px 18px"
++        padding: collapsed ? "32px 12px" : "32px 22px 32px 18px"
+       },
+       children: [
+-        /* @__PURE__ */ jsx(
+-          "div",
+-          {
+-            className: "uppercase border-b border-doc-template-faint text-doc-template-muted",
+-            style: {
+-              fontFamily: "var(--font-doc-template-mono)",
+-              fontSize: 9,
+-              fontWeight: 600,
+-              opacity: 0.7,
+-              letterSpacing: "0.14em",
+-              padding: "0 0 10px",
+-              marginBottom: 6
+-            },
+-            children: "On this page"
+-          }
+-        ),
++        jsxs("div", {
++          className: "dockit-toc-header",
++          children: [
++            !collapsed && jsx("span", { children: "On this page" }),
++            jsxs("button", {
++              type: "button",
++              className: "dockit-toc-toggle",
++              "aria-label": collapsed ? "Expand table of contents" : "Collapse table of contents",
++              "aria-expanded": !collapsed,
++              "aria-controls": contentsId,
++              title: collapsed ? "Expand table of contents" : "Collapse table of contents",
++              onClick: togglePanel,
++              children: jsx(ChevronLeft, {
++                size: 16,
++                style: collapsed ? { transform: "rotate(180deg)" } : void 0,
++                "aria-hidden": true
++              })
++            })
++          ]
++        }),
++        jsxs("div", { id: contentsId, hidden: collapsed, children: [
+         /* @__PURE__ */ jsxs("div", { ref: bodyRef, style: { position: "relative" }, children: [
+           /* @__PURE__ */ jsx(
+             OutlineRail,
+@@ -446,6 +468,7 @@ function TOC() {
+             ]
+           }
+         )
++        ] })
+       ]
+     }
+   );
+diff --git a/dist/components/ThemeToggle.js b/dist/components/ThemeToggle.js
+index 6385f24a0701042be1b6e1ba0d4207701123c259..d12f97593f5781ff8e3fd2c02c25b9e476109449 100644
+--- a/dist/components/ThemeToggle.js
++++ b/dist/components/ThemeToggle.js
+@@ -1,3 +1,4 @@
++import { SunMoon } from "lucide-react";
+ import { jsx, jsxs } from "react/jsx-runtime";
+ import { useTheme } from "./ThemeProvider.js";
+ import { ClientOnly } from "./ClientOnly.js";
+@@ -29,24 +30,11 @@ const LightIcon = () => /* @__PURE__ */ jsxs(
+     ]
+   }
+ );
+-const SystemIcon = () => /* @__PURE__ */ jsxs(
+-  "svg",
+-  {
+-    viewBox: "0 0 24 24",
+-    fill: "none",
+-    stroke: "currentColor",
+-    strokeWidth: "2",
+-    strokeLinecap: "round",
+-    strokeLinejoin: "round",
+-    "aria-hidden": true,
+-    style: { width: 13, height: 13 },
+-    children: [
+-      /* @__PURE__ */ jsx("rect", { x: "3", y: "4", width: "18", height: "13", rx: "2" }),
+-      /* @__PURE__ */ jsx("path", { d: "M8 21h8" }),
+-      /* @__PURE__ */ jsx("path", { d: "M12 17v4" })
+-    ]
+-  }
+-);
++const SystemIcon = () => jsx(SunMoon, {
++  size: 15,
++  className: "[@media(prefers-color-scheme:dark)]:-scale-x-100",
++  "aria-hidden": true
++});
+ const DarkIcon = () => /* @__PURE__ */ jsx(
+   "svg",
+   {
+diff --git a/dist/components/Topbar.js b/dist/components/Topbar.js
+index 7d25505ca0377a7d76610825d86d156db954c854..5267c9bd2ae24b4b2b30d7f52aedc82f7cdc8dd4 100644
+--- a/dist/components/Topbar.js
++++ b/dist/components/Topbar.js
+@@ -10,7 +10,9 @@ import { ThemeToggle } from "./ThemeToggle.js";
+ import { VersionBadge } from "./VersionBadge.js";
+ import { useMerge } from "../renderer/Layout.js";
+ import { TabStrip } from "./TabStrip.js";
+-import { TABS, internalTabs, tabForUrl } from "../lib/tabs.js";
++import { Menu } from "lucide-react";
++import { TABS, internalTabs, tabForUrl, urlInTab } from "../lib/tabs.js";
++import { groupedVisiblePages } from "../lib/navigation.js";
+ function HiddenRevealChip() {
+   const [show, setShow] = useHiddenToggle();
+   if (!show) return null;
+@@ -41,6 +43,11 @@ function Topbar({ searchOpen, onOpenSearch, onCloseSearch, query, setQuery }) {
+   const [showDeveloperLinks] = useHiddenToggle();
+   const hasTabs = TABS.length > 0;
+   const activeTab = internalTabs().find((t) => t.id === tabForUrl(urlPathname));
++  const mobileGroups = groupedVisiblePages.map((group) => ({
++    ...group,
++    items: group.items.filter((item) => urlInTab(item.path, activeTab?.id))
++  })).filter((group) => group.items.length);
++  const closeMobileNav = (event) => event.currentTarget.closest("details")?.removeAttribute("open");
+   const versionChips = activeTab?.versionChips ?? siteConfig.versionChips ?? [];
+   const inputRef = useRef(null);
+   const labelRef = useRef(null);
+@@ -153,8 +160,9 @@ function Topbar({ searchOpen, onOpenSearch, onCloseSearch, query, setQuery }) {
+     pointerEvents: hidden ? "none" : "auto",
+     transition: "opacity 0.25s ease"
+   });
+-  const iconButtonMode = isBelowLg && !searchOpen;
+-  const closedWidth = isXlUp ? CLOSED_WIDTH_XL : isLgUp ? CLOSED_WIDTH_LG : CLOSED_WIDTH_MD;
++  const compactSearch = isBelowLg || (siteConfig.subtitle && TABS.length >= 4);
++  const iconButtonMode = compactSearch && !searchOpen;
++  const closedWidth = compactSearch ? ICON_BUTTON_SIZE : isXlUp ? CLOSED_WIDTH_XL : isLgUp ? CLOSED_WIDTH_LG : CLOSED_WIDTH_MD;
+   const brandRef = useRef(null);
+   const wordmarkRef = useRef(null);
+   const brandMaxRight = useRef(0);
+@@ -205,7 +213,7 @@ function Topbar({ searchOpen, onOpenSearch, onCloseSearch, query, setQuery }) {
+       window.removeEventListener("resize", measure);
+     };
+   }, [closedWidth, isLgUp, merged, urlPathname]);
+-  const edgePinned = isLgUp && !iconButtonMode && tabsFit;
++  const edgePinned = isLgUp && tabsFit;
+   const searchStyle = iconButtonMode ? {
+     // In-flow grid item — sits at the end of column 2 next to TabStrip.
+     // Square footprint, icon-only, click opens the palette directly.
+@@ -454,7 +462,7 @@ function Topbar({ searchOpen, onOpenSearch, onCloseSearch, query, setQuery }) {
+                 "div",
+                 {
+                   ref: tabsRef,
+-                  className: "flex items-stretch",
++                  className: "dockit-desktop-tabs flex items-stretch",
+                   style: {
+                     ...palFade(searchOpen),
+                     ...edgePinned ? { position: "fixed", top: 0, left: pinLeft, height: 40 } : {}
+@@ -462,6 +470,40 @@ function Topbar({ searchOpen, onOpenSearch, onCloseSearch, query, setQuery }) {
+                   children: /* @__PURE__ */ jsx(TabStrip, {})
+                 }
+               ),
++              hasTabs && jsxs("details", {
++                className: "dockit-mobile-nav",
++                children: [
++                  jsx("summary", {
++                    "aria-label": "Open documentation navigation",
++                    children: jsx(Menu, { size: 18, "aria-hidden": true })
++                  }),
++                  jsxs("nav", {
++                    "aria-label": "Documentation navigation",
++                    children: [
++                      jsx("div", {
++                        className: "dockit-mobile-nav-tabs",
++                        children: internalTabs().map((tab) => jsx("a", {
++                          href: tab.landing,
++                          "aria-current": tab.id === activeTab?.id ? "page" : void 0,
++                          onClick: closeMobileNav,
++                          children: tab.label
++                        }, tab.id))
++                      }),
++                      ...mobileGroups.map((group) => jsxs("div", {
++                        children: [
++                          jsx("p", { children: group.label }),
++                          ...group.items.map((item) => jsx("a", {
++                            href: item.path,
++                            "aria-current": item.path === urlPathname ? "page" : void 0,
++                            onClick: closeMobileNav,
++                            children: item.title
++                          }, item.path))
++                        ]
++                      }, group.label))
++                    ]
++                  })
++                ]
++              }),
+               /* @__PURE__ */ jsxs(
+                 "label",
+                 {
+@@ -475,6 +517,14 @@ function Topbar({ searchOpen, onOpenSearch, onCloseSearch, query, setQuery }) {
+                   } : void 0,
+                   "aria-label": iconButtonMode ? "Open search" : void 0,
+                   role: iconButtonMode ? "button" : void 0,
++                  tabIndex: iconButtonMode ? 0 : void 0,
++                  onKeyDown: iconButtonMode ? (event) => {
++                    if (event.key !== "Enter" && event.key !== " ") return;
++                    event.preventDefault();
++                    event.stopPropagation();
++                    onOpenSearch();
++                    requestAnimationFrame(() => inputRef.current?.focus());
++                  } : void 0,
+                   className: searchOpen ? "flex items-center gap-2 max-w-full bg-doc-template-search border border-doc-template-faint cursor-text" : iconButtonMode ? "flex items-center justify-center max-w-full bg-transparent border border-transparent text-doc-template-muted hover:bg-doc-template-search hover:text-doc-template-ink cursor-pointer" : "flex items-center gap-2 max-w-full bg-doc-template-search border border-transparent focus-within:border-doc-template-accent/50 cursor-text",
+                   style: searchStyle,
+                   children: [
+diff --git a/dist/components/mdx-components.js b/dist/components/mdx-components.js
+index 6eabbbfbd6f268e21e8ab7107e8005c7d1b2a7dd..9cb795d921dd52f4796fb91359eaacc06aa20ee4 100644
+--- a/dist/components/mdx-components.js
++++ b/dist/components/mdx-components.js
+@@ -139,7 +139,7 @@ const H2 = ({ id, children, style, ...rest }) => {
+       "h2",
+       {
+         ...rest,
+-        className: "flex items-center text-doc-template-ink group -mx-[18px] px-[18px] lg:-mx-[56px] lg:px-[56px]",
++        className: "flex items-center text-doc-template-ink group -mx-[18px] px-[18px] lg:-mx-[var(--dockit-heading-gutter,56px)] lg:px-[var(--dockit-heading-gutter,56px)]",
+         style: {
+           position: "sticky",
+           top: 40,
+diff --git a/dist/renderer/Layout.js b/dist/renderer/Layout.js
+index ad42f49e2a5d28e0318c9fe96a47b4c84184f12c..2fc180688966fffd2ff8cb07fe9667fe949a87c7 100644
+--- a/dist/renderer/Layout.js
++++ b/dist/renderer/Layout.js
+@@ -1,7 +1,7 @@
+ import { jsx, jsxs, Fragment } from "react/jsx-runtime";
+ import { ContinuousReading } from "../components/ContinuousReading.js";
+ import { pageLoader, useDocPath } from "../lib/reading.js";
+-import { useState, useMemo, useContext, createContext, useEffect } from "react";
++import { useState, useMemo, useContext, createContext, useEffect, useRef } from "react";
+ import { MDXProvider } from "@mdx-js/react";
+ import { usePageContext } from "vike-react/usePageContext";
+ import { ThemeProvider } from "../components/ThemeProvider.js";
+@@ -13,6 +13,76 @@ import { SearchPalette } from "../components/SearchPalette.js";
+ import { mdxComponents } from "../components/mdx-components.js";
+ import { findPage } from "../lib/navigation.js";
+ import { siteConfig } from "../site-config.js";
++const SIDEBAR_WIDTH_KEY = "dockit:sidebar-width";
++const DEFAULT_SIDEBAR_WIDTH = 280;
++const MIN_SIDEBAR_WIDTH = 208;
++const MAX_SIDEBAR_WIDTH = 480;
++
++function clampSidebarWidth(width) {
++  return Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, Math.round(width)));
++}
++
++function SidebarResize({ width, onWidthChange }) {
++  const drag = useRef(null);
++  const [resizing, setResizing] = useState(false);
++  const maxWidth = () => Math.min(MAX_SIDEBAR_WIDTH, Math.floor(window.innerWidth * 0.36));
++  const limit = (width) => clampSidebarWidth(Math.min(width, maxWidth()));
++  function start(event) {
++    if (event.button !== 0 || drag.current) return;
++    const panelWidth = event.currentTarget.parentElement.getBoundingClientRect().width;
++    event.currentTarget.setPointerCapture(event.pointerId);
++    drag.current = { pointerId: event.pointerId, x: event.clientX, width: panelWidth, next: panelWidth };
++    setResizing(true);
++  }
++  function move(event) {
++    const box = event.currentTarget.getBoundingClientRect();
++    const offset = Math.max(28, Math.min(box.height - 28, event.clientY - box.top));
++    event.currentTarget.style.setProperty("--dockit-grip-y", `${offset}px`);
++    const current = drag.current;
++    if (current?.pointerId !== event.pointerId) return;
++    current.next = limit(current.width + event.clientX - current.x);
++    onWidthChange(current.next, false);
++  }
++  function finish(event) {
++    const current = drag.current;
++    if (current?.pointerId !== event.pointerId) return;
++    drag.current = null;
++    setResizing(false);
++    onWidthChange(current.next, true);
++  }
++  function key(event) {
++    const step = event.shiftKey ? 32 : 8;
++    const actualWidth = event.currentTarget.parentElement.getBoundingClientRect().width;
++    const next = {
++      ArrowLeft: actualWidth - step,
++      ArrowRight: actualWidth + step,
++      Home: MIN_SIDEBAR_WIDTH,
++      End: maxWidth()
++    }[event.key];
++    if (next === void 0) return;
++    event.preventDefault();
++    onWidthChange(limit(next), true);
++  }
++  return jsx("div", {
++    role: "separator",
++    tabIndex: 0,
++    className: "dockit-sidebar-resize",
++    "aria-label": "Resize sidebar",
++    "aria-orientation": "vertical",
++    "aria-controls": "dockit-sidebar",
++    "aria-valuemin": MIN_SIDEBAR_WIDTH,
++    "aria-valuemax": MAX_SIDEBAR_WIDTH,
++    "aria-valuenow": width,
++    "data-resizing": resizing || void 0,
++    onPointerDown: start,
++    onPointerMove: move,
++    onPointerUp: finish,
++    onPointerCancel: finish,
++    onLostPointerCapture: finish,
++    onKeyDown: key
++  });
++}
++
+ const SPRING = "cubic-bezier(0.4, 0.7, 0.3, 1)";
+ const MergeContext = createContext(false);
+ const useMerge = () => useContext(MergeContext);
+@@ -119,7 +189,21 @@ function Layout({ children }) {
+   const [searchOpen, setSearchOpen] = useState(false);
+   const [searchQuery, setSearchQuery] = useState("");
+   const [merged, setMerged] = useState(false);
+-  const [sidebarOpen, setSidebarOpen] = useState(false);
++  const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
++  useEffect(() => {
++    try {
++      const stored = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY));
++      if (stored > 0 && Number.isFinite(stored)) setSidebarWidth(clampSidebarWidth(stored));
++    } catch {}
++  }, []);
++  function changeSidebarWidth(width, persist) {
++    setSidebarWidth(width);
++    if (persist) {
++      try {
++        localStorage.setItem(SIDEBAR_WIDTH_KEY, String(width));
++      } catch {}
++    }
++  }
+   const mergedMdxComponents = useMemo(
+     () => ({
+       ...mdxComponents,
+@@ -142,9 +226,19 @@ function Layout({ children }) {
+       "div",
+       {
+         className: isFullscreen ? "grid items-start mx-auto grid-cols-[minmax(0,1fr)] md:grid-cols-[var(--doc-sidebar-width,280px)_minmax(0,1fr)]" : "grid items-start mx-auto min-h-screen grid-cols-[minmax(0,1fr)] md:grid-cols-[var(--doc-sidebar-width,280px)_minmax(0,1fr)] lg:grid-cols-[var(--doc-sidebar-width,280px)_minmax(0,1fr)_var(--doc-toc-width,280px)]",
+-        style: isFullscreen ? { height: "calc(100vh - 40px)" } : { maxWidth: 1320 },
++        style: {
++          ...(isFullscreen ? { height: "calc(100vh - 40px)" } : { maxWidth: 1320 }),
++          "--doc-sidebar-width": `min(36vw, ${sidebarWidth}px)`
++        },
+         children: [
+-          /* @__PURE__ */ jsx(Sidebar, {}),
++          jsxs("div", {
++            id: "dockit-sidebar",
++            className: "dockit-sidebar-pane",
++            children: [
++              jsx(Sidebar, {}),
++              jsx(SidebarResize, { width: sidebarWidth, onWidthChange: changeSidebarWidth })
++            ]
++          }),
+           /* @__PURE__ */ jsxs(
+             "main",
+             {
+@@ -155,7 +249,7 @@ function Layout({ children }) {
+               children: [
+                 !isFullscreen && /* @__PURE__ */ jsx(PageBreadcrumb, {}),
+                 continuous && !isFullscreen ? /* @__PURE__ */ jsx(ContinuousReading, { path: urlPathname, children }, urlPathname) : children,
+-                !isFullscreen && !continuous && /* @__PURE__ */ jsx("div", { "data-pagefind-ignore": true, children: /* @__PURE__ */ jsx(DocFooter, {}) })
++                !isFullscreen && /* @__PURE__ */ jsx("div", { "data-pagefind-ignore": true, children: /* @__PURE__ */ jsx(DocFooter, {}) })
+               ]
+             }
+           ),
+diff --git a/dist/styles.css b/dist/styles.css
+index 70092b0d06a1c0f79303fe0efabcab20469dbf29..262a251000e3608a2b6f17126d47e55606981bb1 100644
+--- a/dist/styles.css
++++ b/dist/styles.css
+@@ -522,27 +522,83 @@
+ 
+ /* Reading stays a single routed article. The footer occupies normal flow until
+    reached, then pins within the measured reading viewport. */
+-.doc-page-navigation { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; margin-top:64px; }
+-.doc-page-navigation > * { min-width:0; overflow:hidden; }
+-.doc-page-navigation a { overflow-wrap:anywhere; }
+-.doc-content-reading { padding-bottom:12px; }
++.doc-page-navigation { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
++.doc-page-navigation-boundary { display: block; height: 1px; margin-top: 32px; }
++.doc-page-navigation-floating {
++  position: fixed;
++  z-index: 20;
++  inset-inline: 18px;
++  bottom: max(12px, env(safe-area-inset-bottom, 0px));
++  margin: 0;
++  pointer-events: none;
++}
++.doc-page-navigation-floating a {
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  min-height: 48px;
++  /* Keep the rail's geometry stable while the button face is revealed. */
++  clip-path: inset(12px max(0px, calc(100% - 36px)) 0 0 round var(--radius-doc-template));
++  padding-inline: 10px;
++  border: 1px solid transparent;
++  border-radius: var(--radius-doc-template);
++  background: var(--color-doc-template-bg);
++  color: var(--color-doc-template-ink);
++  font-size: 13px;
++  text-decoration: none;
++  pointer-events: auto;
++  transition: clip-path 220ms ease, border-color 220ms ease, background-color 220ms ease;
++}
++.doc-page-navigation-floating .doc-page-prev { grid-column: 1; }
++.doc-page-navigation-floating .doc-page-next {
++  grid-column: 2;
++  clip-path: inset(12px 0 0 max(0px, calc(100% - 36px)) round var(--radius-doc-template));
++}
++.doc-page-navigation-floating a > [aria-hidden] {
++  transform: translateY(6px);
++  transition: transform 220ms ease;
++}
++.doc-page-navigation-floating:is([data-expanded="true"], :focus-within) a > [aria-hidden] {
++  transform: translateY(0);
++}
++.doc-page-navigation-floating .doc-page-link-title {
++  flex: 1;
++  min-width: 0;
++  overflow: hidden;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++  pointer-events: none;
++  opacity: 0;
++  transition: opacity 160ms ease;
++}
++.doc-page-navigation-floating:is([data-expanded="true"], :focus-within) a {
++  clip-path: inset(0 0 0 0 round var(--radius-doc-template));
++  border-color: var(--color-doc-template-faint);
++  background: var(--color-doc-template-panel);
++}
++.doc-page-navigation-floating:is([data-expanded="true"], :focus-within) .doc-page-link-title { opacity: 1; }
++.doc-page-navigation-floating .doc-page-next .doc-page-link-title { text-align: end; }
++.doc-page-navigation-floating a:is(:hover, :focus-visible) { border-color: var(--color-doc-template-accent); }
++@media (min-width: 48rem) {
++  .doc-page-navigation-floating { inset-inline-start: calc(max(0px, (100vw - 1320px) / 2) + var(--dockit-sidebar-width, var(--doc-sidebar-width, 280px)) + 18px); }
++}
++@media (min-width: 64rem) {
++  .doc-page-navigation-floating {
++    inset-inline-start: calc(max(0px, (100vw - 1320px) / 2) + var(--dockit-sidebar-width, var(--doc-sidebar-width, 280px)) + 56px);
++    inset-inline-end: calc(max(0px, (100vw - 1320px) / 2) + var(--doc-toc-width, 280px) + 56px);
++  }
++}
++@media (prefers-reduced-motion: reduce) {
++  .doc-page-navigation-floating a,
++  .doc-page-navigation-floating a > [aria-hidden],
++  .doc-page-navigation-floating .doc-page-link-title { transition: none; }
++}
++
++.doc-content-reading { padding-bottom:48px; }
+ .doc-reading { min-height:calc(100dvh - 96px); display:flex; flex-direction:column; }
+ .doc-reading > section { flex:1; }
+ .doc-reading-boundary { margin-top:64px; }
+ .doc-reading-footer { z-index:20; background:var(--color-doc-template-bg); }
+-.doc-reading-footer .doc-page-navigation {
+-  margin-top:0;
+-  height:var(--reading-nav-height, auto);
+-  grid-template-columns:minmax(0,calc(50% * (1 - var(--reading-progress)))) minmax(0,1fr);
+-  gap:calc(12px * (1 - var(--reading-progress)));
+-  transition:grid-template-columns 100ms linear, gap 100ms linear;
+-}
+-.doc-reading-footer .doc-page-prev { opacity:calc(1 - var(--reading-progress) * 2); }
+-.doc-reading-footer .doc-page-next {
+-  border-color:color-mix(in srgb, var(--color-doc-template-faint) calc(100% * (1 - var(--reading-progress))), transparent) !important;
+-  background:color-mix(in srgb, var(--color-doc-template-panel) calc(100% * (1 - var(--reading-progress))), transparent) !important;
+-  border-radius:calc(var(--radius-doc-template) * (1 - var(--reading-progress))) !important;
+-}
+ .doc-reading-loading { display:none; font-size:12px; color:var(--color-doc-template-muted); }
+ .doc-reading-footer[data-loading="true"] .doc-reading-loading { display:block; }
+ .doc-reading-error { font-size:12px; margin:8px 0 0; }
+@@ -554,6 +610,241 @@
+ .doc-reading-transition::view-transition-new(root) { animation:none; mix-blend-mode:normal; }
+ @keyframes doc-reading-enter { from { transform:translateY(35vh); opacity:0; } to { transform:translateY(0); opacity:1; } }
+ @keyframes doc-reading-leave { to { opacity:0; } }
+-@media (prefers-reduced-motion:reduce) {
+-  .doc-reading-footer .doc-page-navigation { transition:none; }
++
++/* Code example press feedback. */
++.dockit-code-tabs .uikit-tabbed-container-tabs [role='tab'] {
++  cursor: pointer;
++  touch-action: manipulation;
++}
++
++.dockit-code-tabs .uikit-tabbed-container-tabs [role='tab']:hover {
++  background: color-mix(in srgb, var(--color-doc-template-ink) 8%, transparent);
++}
++
++.dockit-code-tabs .uikit-tabbed-container-tabs [role='tab'][aria-selected='true'] {
++  box-shadow: inset 0 2px var(--color-doc-template-ink);
++}
++
++.dockit-code-tabs .uikit-tabbed-container-tabs [role='tab']:active {
++  background: color-mix(in srgb, var(--color-doc-template-ink) 16%, var(--color-doc-template-code));
++  transform: translateY(1px);
++}
++
++ol[aria-label='Documentation sections'] a:focus-visible {
++  outline: 2px solid var(--color-doc-template-accent);
++  outline-offset: -3px;
++}
++
++.dockit-code-tabs .uikit-tabbed-container-tabs [role='tab'] {
++  min-height: 32px;
++  min-width: 48px;
++}
++
++@media (pointer: coarse) {
++  .dockit-code-tabs .uikit-tabbed-container-tabs [role='tab'] {
++    min-height: 44px;
++  }
++}
++
++/* The collapsed rail keeps one control and gives the article its column. */
++@media (min-width: 64rem) {
++  :has(> .doc-toc[data-toc-collapsed]) {
++    --doc-toc-width: 56px;
++  }
++
++  :has(> .doc-toc[data-toc-collapsed]) > main.doc-content {
++    max-width: 840px;
++  }
++}
++
++.dockit-toc-header {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 8px;
++  min-height: 32px;
++  margin-bottom: 6px;
++  border-bottom: 1px solid var(--color-doc-template-faint);
++  color: var(--color-doc-template-muted);
++  font: 600 10px var(--font-doc-template-mono);
++  letter-spacing: 0.12em;
++  text-transform: uppercase;
++}
++
++[data-toc-collapsed] .dockit-toc-header {
++  justify-content: center;
++  border-bottom: 0;
++}
++
++.dockit-toc-toggle {
++  display: grid;
++  place-items: center;
++  width: 32px;
++  height: 32px;
++  flex: 0 0 32px;
++  border-radius: var(--radius-doc-template-sm);
++  cursor: pointer;
++  color: var(--color-doc-template-muted);
++}
++
++.dockit-toc-toggle:hover,
++.dockit-toc-toggle:active {
++  background: var(--color-doc-template-code);
++  color: var(--color-doc-template-ink);
++}
++
++.dockit-toc-toggle:focus-visible {
++  outline: 2px solid var(--color-doc-template-accent);
++  outline-offset: -2px;
++}
++
++.dockit-sidebar-pane {
++  display: none;
++}
++
++@media (min-width: 48rem) {
++  .dockit-sidebar-pane {
++    display: block;
++    position: sticky;
++    top: 40px;
++  }
++}
++
++.dockit-sidebar-resize {
++  position: absolute;
++  z-index: 2;
++  inset: 0 -6px 0 auto;
++  width: 12px;
++  cursor: col-resize;
++  touch-action: none;
++}
++
++.dockit-sidebar-resize::before,
++.dockit-sidebar-resize::after {
++  content: "";
++  position: absolute;
++  left: 50%;
++  pointer-events: none;
++  transform: translate(-50%, -50%);
++}
++
++.dockit-sidebar-resize::before {
++  top: 50%;
++  width: 1px;
++  height: 100%;
++  background: var(--color-doc-template-faint);
++}
++
++.dockit-sidebar-resize::after {
++  top: var(--dockit-grip-y, 50%);
++  width: 5px;
++  height: 56px;
++  border-radius: 999px;
++  background: var(--uikit-grip-fill, rgb(255 255 255 / 65%));
++  box-shadow: 0 0 0 1px var(--uikit-grip-ring, rgb(120 120 130 / 24%)), 0 2px 8px rgb(0 0 0 / 12%);
++  backdrop-filter: blur(6px);
++  opacity: 0;
++  transition: opacity 140ms ease;
++}
++
++.dockit-sidebar-resize:is(:hover, :focus-visible, [data-resizing])::after {
++  opacity: 1;
++}
++
++.dockit-sidebar-resize:focus-visible {
++  outline: 2px solid var(--color-doc-template-accent);
++  outline-offset: -2px;
++}
++
++:has(> .dockit-sidebar-pane > .dockit-sidebar-resize[data-resizing]) {
++  cursor: col-resize;
++  user-select: none;
++}
++
++[data-toc-collapsed] .dockit-toc-toggle {
++  height: 40px;
++  font: 600 9px var(--font-doc-template-mono);
++}
++
++.dockit-mobile-nav {
++  display: none;
++}
++
++@media (max-width: 767px) {
++  .dockit-desktop-tabs {
++    display: none;
++  }
++
++  .dockit-mobile-nav {
++    display: block;
++  }
++
++  .dockit-mobile-nav summary {
++    display: grid;
++    place-items: center;
++    width: 36px;
++    height: 32px;
++    cursor: pointer;
++    list-style: none;
++  }
++
++  .dockit-mobile-nav summary::-webkit-details-marker {
++    display: none;
++  }
++
++  .dockit-mobile-nav nav {
++    position: absolute;
++    top: 40px;
++    inset-inline: 0;
++    max-height: calc(100dvh - 40px);
++    overflow: auto;
++    padding: 12px 16px 18px;
++    background: var(--color-doc-template-bg);
++    border-bottom: 1px solid var(--color-doc-template-faint);
++    box-shadow: 0 8px 16px #0002;
++  }
++
++  .dockit-mobile-nav a {
++    display: block;
++    min-height: 44px;
++    padding: 10px 8px;
++    text-decoration: none;
++    color: var(--color-doc-template-ink);
++  }
++
++  .dockit-mobile-nav a[aria-current='page'] {
++    background: var(--color-doc-template-code);
++    font-weight: 600;
++  }
++
++  .dockit-mobile-nav-tabs {
++    display: flex;
++    flex-wrap: wrap;
++    border-bottom: 1px solid var(--color-doc-template-faint);
++    margin-bottom: 8px;
++  }
++
++  .dockit-mobile-nav p {
++    margin: 12px 8px 0;
++    color: var(--color-doc-template-muted);
++    font: 600 11px var(--font-doc-template-mono);
++  }
++}
++
++.dockit-code-tabs .uikit-tabbed-container-tabs [role='tab'][aria-selected='true'] {
++  background: color-mix(in srgb, var(--color-doc-template-accent) 14%, var(--color-doc-template-code));
++  color: var(--color-doc-template-ink);
++  border-color: color-mix(in srgb, var(--color-doc-template-accent) 55%, var(--color-doc-template-faint));
++}
++
++.dockit-code-tabs .uikit-tabbed-container-tabs [role='tab'][aria-selected='false']:not(:hover) {
++  background: transparent;
++  border-color: transparent;
++}
++
++@media (prefers-reduced-motion: reduce) {
++  .dockit-desktop-tabs [aria-hidden="true"],
++  .dockit-sidebar-resize::after {
++    transition: none !important;
++  }
+ }

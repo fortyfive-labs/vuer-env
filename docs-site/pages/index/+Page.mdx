@@ -1,0 +1,40 @@
+---
+title: "Overview"
+section: "Getting Started"
+order: 0
+description: "Run a simulator, wrap an environment, and build a controller stack."
+---
+
+# Simulation and robot environments
+
+Vuer Lab brings robots, scenes and policies together around the `vuer-env` Python interface. [Load a robot and run a policy](/composition/robots-and-policies) or replay a demonstration with the simulation that recorded it.
+
+## Start here
+
+| Step | Result |
+| --- | --- |
+| [Install vuer-env](/guide/install) | Run a first CPU simulation or install the remote client. |
+| [Run a first simulation](/examples/first-simulation) | Run the Astribot S1 in MuJoCo. Reset it and advance one second. |
+| [Wrap an environment](/guide/wrap-an-environment) | Change the action or the step rate. Inspect the wrapped environment and the base environment. |
+| [Build hierarchical control](/guide/build-hierarchical-control) | Run task commands, a controller, and simulation at three rates. See where an RL policy fits. |
+
+<figure className="doc-figure control-stack-figure">
+  <a href="/guide/build-hierarchical-control" aria-label="Build hierarchical control guide">
+    <img src="/hierarchical-control.svg" width="460" height="264" alt="Task policy at 10 Hz, low-level controller at 50 Hz, and simulation at 250 Hz." />
+  </a>
+</figure>
+
+[Codebase structure](/guide/codebase) shows where the interface, backends, reference designs, and tests live.
+
+## The policy loop
+
+`make` opens an environment. `reset` starts an episode and returns an observation. `step` applies an action and returns the next observation, reward, and episode status. `close` releases the environment.
+
+The action and observation spaces describe the values at each layer. A wrapper can change what a policy sends or receives while keeping the same loop.
+
+## See how the same API applies to two robots
+
+- [Astribot S1](/guide/case-astribot-s1) shows a mobile robot, structured sensors, and the [dashboard example](/guide/reference-designs#dashboard-example).
+- [Flexiv Rizon 4s](/guide/case-rizon-4s) shows a tabletop arm and interchangeable hands.
+
+[Examples](/examples) · [Python reference](/api)

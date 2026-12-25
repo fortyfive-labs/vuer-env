@@ -1,0 +1,222 @@
+@import "tailwindcss";
+@import "@dreamlake/dockit/styles.css";
+@source "../pages";
+@source "../renderer";
+
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+
+@media (forced-colors: none) {
+  :root[data-theme] {
+    scrollbar-color: color-mix(in srgb, var(--color-doc-template-muted) 45%, transparent) transparent;
+  }
+}
+
+/* Long API signatures must wrap inside narrow prose columns. */
+.doc-content p code { overflow-wrap: anywhere; }
+
+@media (min-width: 64rem) {
+  .grid:has(> .dockit-sidebar-pane) {
+    --vuer-doc-width: 1520px;
+    --vuer-doc-gutter: clamp(24px, 3vw, 44px);
+  }
+
+  .grid:has(> .dockit-sidebar-pane):has(> main.doc-content:not([data-doc-fullscreen])) {
+    /* Dockit sets the default shell cap inline. */
+    max-width: var(--vuer-doc-width) !important;
+  }
+
+  .grid:has(> .dockit-sidebar-pane) > main.doc-content:not([data-doc-fullscreen]) {
+    max-width: none;
+    padding-inline: var(--vuer-doc-gutter);
+    --dockit-heading-gutter: var(--vuer-doc-gutter);
+  }
+
+  .grid:has(> .dockit-sidebar-pane) .doc-page-navigation {
+    --vuer-shell-margin: max(0px, (100vw - var(--vuer-doc-width)) / 2);
+    inset-inline-start: calc(var(--vuer-shell-margin) + var(--doc-sidebar-width, 280px) + var(--vuer-doc-gutter));
+    inset-inline-end: calc(var(--vuer-shell-margin) + var(--doc-toc-width, 280px) + var(--vuer-doc-gutter));
+  }
+}
+
+.dockit-sidebar-resize::before {
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    var(--color-doc-template-faint) 56px calc(100% - 56px),
+    transparent
+  );
+}
+
+/* Unroll videos embedded by scripts/sync_from_memo.py (:video directives). */
+.doc-video { margin: 1.5rem 0; }
+.doc-video video { display: block; width: 100%; max-width: 100%; height: auto; border-radius: var(--radius-doc-template); background: var(--color-doc-template-panel); }
+.doc-video figcaption { margin-top: 0.5rem; font-size: 0.875rem; color: var(--color-doc-template-ink); opacity: 0.75; }
+.doc-content img { max-width: 100%; height: auto; }
+
+/* Light and dark variants of a figure (sync_evidence.py) follow the site theme. */
+.doc-figure { margin: 1.5rem 0; }
+.doc-figure img { display: block; max-width: 100%; height: auto; }
+.doc-figure figcaption { margin-top: 0.5rem; font-size: 0.875rem; color: var(--color-doc-template-ink); opacity: 0.75; }
+html[data-theme="dark"] .only-light { display: none; }
+html:not([data-theme="dark"]) .only-dark { display: none; }
+
+.e2e-pass-badge {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  gap: 5px;
+  margin-inline-start: 0.25em;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--color-doc-template-accent-soft);
+  color: color-mix(in srgb, var(--color-doc-template-accent) 55%, var(--color-doc-template-ink));
+  font: 600 12px/1.3 var(--font-doc-template-sans, sans-serif);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.e2e-pass-badge svg {
+  color: var(--color-doc-template-accent);
+}
+
+.e2e-pass-popover {
+  position: fixed;
+  inset: auto;
+  position-area: bottom span-right;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  max-width: min(18rem, calc(100vw - 24px));
+  border: 0;
+  border-radius: 6px;
+  background: var(--color-doc-template-ink);
+  color: var(--color-doc-template-bg);
+  overflow: visible;
+  font: 400 13px/1.4 var(--font-doc-template-sans, sans-serif);
+}
+
+.e2e-pass-popover::before {
+  content: "";
+  position: absolute;
+  inset: -5px auto auto 12px;
+  border-inline: 5px solid transparent;
+  border-bottom: 5px solid var(--color-doc-template-ink);
+}
+
+.control-stack-figure img, .themed-svg img { height: auto; color-scheme: light; }
+html[data-theme="dark"] :is(.control-stack-figure, .themed-svg) img { color-scheme: dark; }
+.control-stack-figure a { display: inline-block; border-radius: 8px; }
+
+.control-stack {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.control-stack li {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-doc-template-faint);
+  border-radius: var(--radius-doc-template-sm);
+}
+
+.control-stack span {
+  color: var(--color-doc-template-muted);
+  font-size: 13px;
+}
+
+@media (max-width: 767px) {
+  .control-stack {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   Intentional scroll areas: sidebar, TOC, and code panes get a quiet
+   theme-matched thumb, a transparent track, and no buttons. Nothing here
+   touches the page scrollbar. Dockit hides the rail thumbs until hover
+   and resets scrollbar-color to auto on hover inside its own @supports
+   block at (0,2,0); every selector below resolves to (0,2,0) or more and
+   comes later, so both the standard and WebKit paths are covered.
+   ───────────────────────────────────────────────────────────────── */
+:is(.doc-sidebar, .doc-toc, .doc-content .shiki, .dockit-preview-split-source),
+:is(.doc-sidebar, .doc-toc, .doc-content .shiki, .dockit-preview-split-source):is(:hover, :focus-within) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-doc-template-faint-strong) transparent;
+}
+
+:is(.doc-sidebar, .doc-toc, .doc-content .shiki, .dockit-preview-split-source):is(:hover, :focus-within) {
+  scrollbar-color: color-mix(in srgb, var(--color-doc-template-muted) 55%, transparent) transparent;
+}
+
+/* WebKit and Chromium: a non-auto scrollbar-color would disable the pseudo
+   elements, so hand the rail back to them for the rounded six-pixel thumb. */
+@supports selector(::-webkit-scrollbar) {
+  :is(.doc-sidebar, .doc-toc, .doc-content .shiki, .dockit-preview-split-source),
+  :is(.doc-sidebar, .doc-toc, .doc-content .shiki, .dockit-preview-split-source):is(:hover, :focus-within) {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+
+  :is(.doc-sidebar, .doc-toc, .doc-content .shiki, .dockit-preview-split-source)::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  :is(.doc-sidebar, .doc-toc, .doc-content .shiki, .dockit-preview-split-source)::-webkit-scrollbar-track,
+  :is(.doc-sidebar, .doc-toc, .doc-content .shiki, .dockit-preview-split-source)::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  :is(.doc-sidebar, .doc-toc, .doc-content .shiki, .dockit-preview-split-source)::-webkit-scrollbar-thumb {
+    background: var(--color-doc-template-faint-strong);
+    border-radius: 6px;
+  }
+
+  :is(.doc-sidebar, .doc-toc, .doc-content .shiki, .dockit-preview-split-source):is(:hover, :focus-within)::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--color-doc-template-muted) 55%, transparent);
+  }
+
+  :is(.doc-sidebar, .doc-toc, .doc-content .shiki, .dockit-preview-split-source)::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}
+
+@media (forced-colors: active) {
+  :is(.doc-sidebar, .doc-toc, .doc-content .shiki, .dockit-preview-split-source),
+  :is(.doc-sidebar, .doc-toc, .doc-content .shiki, .dockit-preview-split-source):is(:hover, :focus-within) {
+    scrollbar-color: auto;
+  }
+}
+
+/* Keep the raised tabs attached to their panel on narrow screens. */
+.dockit-code-tabs.uikit-tabbed-container .uikit-tabbed-container-tabs {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+@media (forced-colors: none) {
+  .dockit-code-tabs.uikit-tabbed-container .uikit-tabbed-container-tabs {
+    scrollbar-width: none;
+  }
+  .dockit-code-tabs.uikit-tabbed-container .uikit-tabbed-container-tabs::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.dockit-code-tabs.uikit-tabbed-container .uikit-tabbed-container-tabs [role='tab'][aria-selected='true'] {
+  border: 1px solid var(--color-doc-template-faint);
+  border-bottom: 0;
+  background: var(--color-doc-template-code);
+  box-shadow: none;
+}
+
+.usd-preview { margin: 0.75rem 0; }
+.usd-preview iframe { display:block; width:100%; border:0; background:transparent; }
+main:has(.usd-preview) a { overflow-wrap: anywhere; }

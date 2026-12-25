@@ -1,0 +1,38 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "World"
+{
+    def Xform "Wrist" (
+        prepend apiSchemas = ["PhysicsRigidBodyAPI"]
+    )
+    {
+        quatd xformOp:orient = (0.008950034164039998, 0.0007065672534786806, 0.9999595437123423, 0.0005555085802049178)
+        double3 xformOp:translate:placement = (0.5110261754889028, -0.11297916921427563, 0.647479934400572)
+        uniform token[] xformOpOrder = ["xformOp:translate:placement", "xformOp:orient"]
+    }
+
+    def Xform "hand" (
+        prepend apiSchemas = ["PhysicsRigidBodyAPI"]
+    )
+    {
+        quatd xformOp:orient = (0.9235719858880528, 0.003938248141752622, -0.008056171726952355, -0.38332019928706895)
+        double3 xformOp:translate:placement = (0.5110265055950935, -0.1129588495763502, 0.6474799626316141)
+        uniform token[] xformOpOrder = ["xformOp:translate:placement", "xformOp:orient"]
+    }
+
+    def PhysicsFixedJoint "ToolToWrist"
+    {
+        rel physics:body0 = </World/hand>
+        rel physics:body1 = </World/Wrist>
+        point3f physics:localPos0 = (0, 0, 0)
+        point3f physics:localPos1 = (-3.01643e-7, 0.0000203201, 0)
+        quatf physics:localRot0 = (1, 0, 0, 0)
+        quatf physics:localRot1 = (0, -0.3826829, 0.92387974, 0)
+    }
+}
+

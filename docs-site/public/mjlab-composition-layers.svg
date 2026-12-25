@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 232" width="480" height="232" role="img" aria-labelledby="title">
+  <title id="title">Rigs test fixture builds a robot and a scene</title>
+  <style>
+    :root { color-scheme: light dark; --node: #edf2f7; --ink: #192638; --muted: #455870; --line: #6a7b90; }
+    @media (prefers-color-scheme: dark) {
+      :root { --node: #30303a; --ink: #f1f1f5; --muted: #c3c3cf; --line: #aaaaba; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="m1 1 6 3-6 3" fill="none" stroke="var(--line)" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <g fill="var(--node)">
+    <rect x="4" y="6" width="220" height="45" rx="7"/>
+    <rect x="256" y="6" width="220" height="45" rx="7"/>
+    <rect x="4" y="77" width="220" height="45" rx="7"/>
+    <rect x="122" y="155" width="236" height="70" rx="7"/>
+  </g>
+  <g fill="none" stroke="var(--line)" stroke-width="1.4" marker-end="url(#arrow)">
+    <path d="M114 52v22"/>
+    <path d="M114 123v13q0 7 7 7h50q7 0 7 7v2"/>
+    <path d="M366 52v84q0 7-7 7h-50q-7 0-7 7v2"/>
+  </g>
+  <g font-family="system-ui, sans-serif" text-anchor="middle" fill="var(--ink)" font-size="13" font-weight="650">
+    <text x="114" y="25">Arm and hand parts</text>
+    <text x="366" y="25">Scene layer</text>
+    <text x="114" y="96">Robot assembly</text>
+    <text x="240" y="176">Compiled stage</text>
+  </g>
+  <g font-family="system-ui, sans-serif" text-anchor="middle" fill="var(--muted)" font-size="11">
+    <text x="114" y="41">Local MJCF files</text>
+    <text x="366" y="41">Floor and movable box</text>
+    <text x="114" y="112">Welded hand, placed at /robot</text>
+    <text x="240" y="194">Named MuJoCo bodies and state keys</text>
+    <text x="240" y="210">/robot/hand_left/fingers</text>
+  </g>
+</svg>

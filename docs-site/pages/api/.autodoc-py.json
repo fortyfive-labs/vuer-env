@@ -1,0 +1,18 @@
+[
+  "interface/+Page.mdx",
+  "spaces/+Page.mdx",
+  "registry/+Page.mdx",
+  "sim/+Page.mdx",
+  "compose/+Page.mdx",
+  "record/+Page.mdx",
+  "controllers/+Page.mdx",
+  "robots/+Page.mdx",
+  "wrappers/+Page.mdx",
+  "timing/+Page.mdx",
+  "control-client/+Page.mdx",
+  "sync/+Page.mdx",
+  "aio/+Page.mdx",
+  "vector/+Page.mdx",
+  "navigation/+Page.mdx",
+  "slam/+Page.mdx"
+]
