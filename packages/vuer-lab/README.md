@@ -14,6 +14,23 @@ To install both packages from source, run `uv pip install . ./packages/vuer-lab`
 To learn from demonstrations instead of rewards, see the standalone
 [YAM pick-and-place example](https://github.com/fortyfive-labs/vuer-env/tree/main/examples/yam-pick-place).
 
+## Read a recorded joint by name
+
+Use the same signal name across runs, even when the simulator lists the joints in a different order. Save the bindings in the episode metadata. Each recorded vector supplies its own order.
+
+```python
+import numpy as np
+from vuer_lab.signals import joint_signals, read_signals
+
+hand = "robots.rizon.hand"
+signals = joint_signals(hand, "q", ["right_1", "left_1"], role="measured", unit="rad")
+columns = {"q": np.array([[0.1, 0.4], [0.2, 0.5]])}
+left = read_signals(columns, signals, hand + ".joints.left_1")
+print(left[hand + ".joints.left_1.position.measured"][:, 0])  # [0.4 0.5]
+```
+
+`read_signals` returns views with shape `[samples, components]`. A prefix ends at a dot boundary, so `left_1` never selects `left_10`. Use `role="target"` for a joint setpoint. See [Name signals in a recording](https://vuer-lab.dreamlake.ai/composition/robots-and-policies#name-signals-in-a-recording) for link poses, units and a save and load example.
+
 ## Train a policy with PPO
 
 Supply one of three targets in `run.json`:
