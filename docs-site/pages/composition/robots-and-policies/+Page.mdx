@@ -12,7 +12,7 @@ Suppose you have a recording of a robot placing a cube in a tray. You can watch 
 These examples use the **Vuer Lab composition preview**. They require a preview checkout containing `examples/policy-sources/select_state.py` and `vuer_lab.sensors`, the DreamLake CLI and read access to the example bundles. From that checkout, use a Python 3.11 environment with
 
 ```sh
-uv pip install -e . -e 'packages/vuer-lab[record,dash]' mujoco==3.17.0
+uv pip install -e . -e 'packages/vuer-lab[record,dash,mcap,compare]' mujoco==3.17.0
 ```
 
 ## Load a Rizon with its hand
@@ -53,7 +53,16 @@ YAM’s pick-and-place planner computes joint targets from the reset pose. Pull 
 
 ```sh
 dl bundle pull 'fortyfive/yam-cube-lift@2#lift:vuer-env' -o yam
+vuer-lab unroll yam --output trial
 ```
+
+The command runs the built-in `yam/pick-place` policy. Omit `--output` to get just the score. To write a recording to an existing DreamLake Source, use the Source name followed by a fresh path. In this example `runs` is the Source name. Replace it and `my-team` with your own values.
+
+```sh
+vuer-lab unroll yam --target runs/episodes/trial-01 --namespace my-team
+```
+
+`--dump` is an alias for `--target`. The command saves a local copy before uploading. Use a fresh path because uploads can replace files. Open the local `trial` from the first command to compare playback and re-simulation.
 
 ```python
 from pathlib import Path
@@ -61,7 +70,6 @@ from vuer_lab import Recording
 from vuer_lab.examples import yam
 
 scene, trial = Path("yam"), Path("trial")
-demo, score = yam.run(scene, trial, "record", policy="yam/pick-place")
 saved = Recording.open(trial)
 print(saved.metadata)
 playback, original = yam.run(scene, trial, "playback")
@@ -77,6 +85,18 @@ To send a fresh run to DreamLake Dash, substitute a run path you own and use a n
 ```sh
 python examples/policy-sources/run.py record yam trial-dash --policy yam/pick-place --dash-prefix namespace/project/path/run
 ```
+
+## Swap the tray and keep the commands
+
+What happens if you move the same cube into a wider tray? In the preview checkout, run
+
+```sh
+python examples/assembly/run.py yam
+```
+
+The example checks that the Python construction and `Env.from_yaml("examples/assembly/yam.yaml")` describe the same scene. It compiles the arm, table, cube and tray with MuJoCo, then swaps a 14 cm tray for a 19 cm tray. The controller issues the same 365 commands in each trial. Missing task dependencies fail before reset.
+
+To compare engines on a small contact task, run `python examples/backend-comparison/run.py landing`. MuJoCo and PyBullet apply the same thrust commands to a falling sphere. Inspect `landing/comparison.json` for differences in measured position and speed during contact.
 
 ## Which measurements should you keep?
 
@@ -115,6 +135,14 @@ python examples/policy-sources/select_state.py yam trial derived
 ```
 
 The example checks all 366 frames against the original trial. Open `derived/state` to replay the selected channels or `derived/observations` to read the new `/observations/cube_xyz` samples. To compare them in DreamLake Dash, append `--dash-prefix namespace/project/path/run` to the command, substituting a fresh path you own. The script creates separate `state` and `observations` runs under that path.
+
+## Open the motion outside Python
+
+```sh
+python examples/mcap/export_yam.py trial episode.mcap --replay yam
+```
+
+This writes measured arm and cube states to four numeric MCAP topics, reads them back and restores them in MuJoCo. Use `--include-controls` when the recipient also needs permissioned access to the original commands. Camera images and wrist targets would need to be recorded separately.
 
 ## Check the policy before running it
 
