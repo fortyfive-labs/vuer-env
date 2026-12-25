@@ -44,20 +44,23 @@ def _run(seed, policy):
     with LineWalk() as env:
         state, _ = env.reset(seed=seed)
         steps = []
-        episode = dict(
-            format="line-walk-v1", seed=seed, initial_state=state, steps=steps
-        )
+        episode = {
+            "format": "line-walk-v1",
+            "seed": seed,
+            "initial_state": state,
+            "steps": steps,
+        }
         while True:
             action = policy(state)
             state, reward, terminated, truncated, _ = env.step(action)
             steps.append(
-                dict(
-                    action=action,
-                    state=state,
-                    reward=reward,
-                    terminated=terminated,
-                    truncated=truncated,
-                )
+                {
+                    "action": action,
+                    "state": state,
+                    "reward": reward,
+                    "terminated": terminated,
+                    "truncated": truncated,
+                }
             )
             if terminated or truncated:
                 return episode
@@ -82,9 +85,15 @@ def replay(path):
     steps = data.get("steps")
     if not isinstance(steps, list) or not 1 <= len(steps) <= LineWalk.horizon:
         raise ValueError("expected 1 to 8 steps")
-    fields = dict(action=int, state=int, reward=float, terminated=bool, truncated=bool)
+    fields = {
+        "action": int,
+        "state": int,
+        "reward": float,
+        "terminated": bool,
+        "truncated": bool,
+    }
     for i, row in enumerate(steps, 1):
-        if not isinstance(row, dict):
+        if not isinstance(row, dict) or not row:
             raise ValueError(f"expected an object at step {i}")
         for key, kind in fields.items():
             if type(row.get(key)) is not kind:

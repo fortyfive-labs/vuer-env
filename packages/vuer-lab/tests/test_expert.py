@@ -26,7 +26,13 @@ def test_replay_nonexpert_actions(tmp_path):
     episode = expert.script(path)
     # Walk away from the goal and stay at the boundary until timeout.
     episode["steps"] = [
-        dict(action=1, state=8, reward=0.0, terminated=False, truncated=i == 7)
+        {
+            "action": 1,
+            "state": 8,
+            "reward": 0.0,
+            "terminated": False,
+            "truncated": i == 7,
+        }
         for i in range(8)
     ]
     path.write_text(json.dumps(episode))
