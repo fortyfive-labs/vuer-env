@@ -220,3 +220,16 @@ html[data-theme="dark"] :is(.control-stack-figure, .themed-svg) img { color-sche
 .usd-preview { margin: 0.75rem 0; }
 .usd-preview iframe { display:block; width:100%; border:0; background:transparent; }
 main:has(.usd-preview) a { overflow-wrap: anywhere; }
+
+/* Keep earlier headings from covering deep links on the recording guide. */
+main.doc-content:has(> [data-doc-anchor='name-signals-in-a-recording']) > h2 {
+  position: relative !important;
+  top: auto !important;
+}
+
+/* Leave room for the mobile toolbar and text reflow as fonts load. */
+@media (max-width: 40rem) {
+  main.doc-content:has(> [data-doc-anchor='name-signals-in-a-recording']) > [data-toc-level='2'] {
+    scroll-margin-top: 7rem !important;
+  }
+}

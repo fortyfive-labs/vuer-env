@@ -97,6 +97,86 @@ Suppose the policy saw two camera images and eight joint positions. If you want 
 
 If you want to generate another view later, save the simulation state (`capture="state"`) for the parts of the scene that affect that view. A cube trajectory is enough to recover the cube’s world position. To render the grasp from a wrist camera, you also need the moving arm, fingers, camera calibration and anything that might occlude the cube. Save the original images too if you need to preserve exactly what reached the policy.
 
+## Name signals in a recording
+
+When you add a second robot, a joint can move to a different column in the recording. Give each signal a stable name so you can reuse the same plot across runs. Save the column and component index with each episode.
+
+For example, use `robots.rizon.hand.joints.left_1.position` to compare two traces. Append `.target` for the requested angle or `.measured` for the angle the finger reached.
+
+**Choose a prefix.** Start with the instance in the scene and follow its mounted parts. For example, `robots.rizon.hand` names the hand. If you mount two identical hands, give them separate names such as `left_hand` and `right_hand`.
+
+Append the kind of item, its local ID, the quantity and the role. These examples all start with `robots.rizon.hand.`
+
+| Signal | Append to the hand prefix |
+| --- | --- |
+| Finger angle | `joints.left_1.position.measured` |
+| Setpoint | `joints.left_1.position.target` |
+| Joint speed | `joints.left_1.velocity.measured` |
+| Link pose | `links.hand_base.pose.measured` |
+| Fingertip pose | `frames.left_tip.pose.measured` |
+| Motor torque | `actuators.left_1.torque.target` |
+
+Use the same rule for a sensor on the arm, such as `robots.rizon.sensors.wrist.force.measured`. An object can have its own pose, such as `entities.cube.pose.measured`.
+
+**Keep the IDs stable.** Names are case-sensitive. Use dots between segments and keep spaces and slashes out of each segment. A prefix ending in `.left_1` skips `.left_10`. Give a simulator ID such as `hand/left_1` the local name `left_1` under `hand`. Save the original ID and order with the episode.
+
+**Match the command to the quantity.** Use `position.target` only when the controller sets a position. A torque command belongs under `torque.target`. Bind each vector in its own order. YAM has eight joint positions and seven controls. A single gripper command does not give you two independent finger targets.
+
+**Read a pair of traces.** Try this with [Vuer Lab from the main branch](https://github.com/fortyfive-labs/vuer-env/tree/main/packages/vuer-lab#read-a-recorded-joint-by-name). Here the first joint in the measured positions is the second joint in the commands.
+
+```python
+import numpy as np
+from vuer_lab.signals import joint_signals, read_signals
+
+hand = "robots.rizon.hand"
+q = "/robots/rizon/hand/joints"
+u = "/robots/rizon/hand/ctrl"
+columns = {
+    q: np.array([[0.10, 0.20], [0.32, 0.24]]),
+    u: np.array([[0.25, 0.40], [0.25, 0.40]]),
+}
+signals = {
+    **joint_signals(hand, q, ["left_1", "right_1"], role="measured", unit="rad"),
+    **joint_signals(hand, u, ["right_1", "left_1"], role="target", unit="rad"),
+}
+prefix = hand + ".joints.left_1.position"
+pair = read_signals(columns, signals, prefix)
+print(pair[prefix + ".target"][0, 0], pair[prefix + ".measured"][1, 0])
+```
+
+You should see `0.4 0.32`. The first command requested 0.40 rad. At the next sample, the joint had reached 0.32 rad. Each array has one row per sample and one column per component.
+
+**Save and reopen the recording.** With the composition preview, pass the same bindings to `Recorder`. Run this in a fresh directory.
+
+```python
+from vuer_lab import Recorder, Recording
+
+writer = Recorder(metadata={"signals": signals})
+for i, t in enumerate([0.00, 0.02]):
+    writer.add({q: columns[q][i], u: columns[u][i]}, time=t)
+writer.save("finger-trial")
+
+trial = Recording.open("finger-trial")
+loaded = read_signals(trial.columns, trial.metadata["signals"], prefix)
+for name, values in pair.items():
+    np.testing.assert_array_equal(loaded[name], values)
+```
+
+The dotted names live in `composition.yaml` under `metadata.signals`. Each entry identifies a column in `episode.parquet`, its width and, for one component, its zero-based index. The original column names stay intact for replay. When reading an older recording, leave a signal unbound if you cannot recover the order.
+
+**Save a link pose.** Omit `index` to read the whole vector. Store its reference frame, units and component order. The Rizon bench records the hand base relative to the world. Its first three values are meters and the last four form a unit quaternion.
+
+```yaml
+metadata:
+  signals:
+    robots.rizon.hand.links.hand_base.pose.measured:
+      column: /robots/rizon/hand/pose
+      width: 7
+      frame: world
+      components: [x, y, z, qx, qy, qz, qw]
+      units: [m, m, m, "1", "1", "1", "1"]
+```
+
 ## Replay one entity, robot or joint
 
 Start with the `trial` recorded above. Each selection keeps the original timestamps. The keys refer to names in the recording, so you can change the order of the entities in a new analysis without counting columns.
@@ -136,6 +216,8 @@ python examples/mcap/export_yam.py trial episode.mcap --replay yam
 ```
 
 This writes measured arm and cube states to four numeric MCAP topics, reads them back and restores them in MuJoCo. Use `--include-controls` when the recipient also needs permissioned access to the original commands. Camera images and wrist targets would need to be recorded separately.
+
+The exporter uses the original column paths as MCAP topics. To look up signals by their dotted names later, save the `metadata.signals` entries for the exported columns alongside the MCAP file.
 
 ## Check the policy before running it
 
