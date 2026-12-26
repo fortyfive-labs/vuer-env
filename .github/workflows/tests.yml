@@ -45,6 +45,13 @@ jobs:
       - run: uv venv --python ${{ matrix.python }}
       - run: uv pip install ${{ matrix.install }} pytest
       - run: .venv/bin/python -m pytest -q ${{ matrix.suites }}
+      # As root, a policy runs as a user without rights. That user must be able to
+      # open the Python under the home folder.
+      - name: Keep a policy apart, as root
+        if: contains(matrix.suites, 'vuer-lab')
+        run: |
+          sudo chmod o+x "$HOME"
+          sudo .venv/bin/python -m pytest -q packages/vuer-lab/tests/test_policy_process.py
 
   wheels:
     name: Wheels

@@ -1,14 +1,17 @@
 """Evaluate a policy on complete episodes, one per held-out reset seed."""
 
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
 from math import isfinite
 from pathlib import Path
 
 import numpy as np
 import torch
+from vuer_env.spaces import from_wire
 
 from .config import DEFAULT_EPISODE_STEPS, check_seeds
-from .policy import action_to_env, observation_groups
+from .policy import action_to_env, observation_groups, policy_observation
+from .policy_process import PolicyError, PolicyProcess
 from .training import load_policy, open_env
 
 # The Env API has no success field. A task reports its verdict as a boolean under
@@ -36,26 +39,49 @@ def _verdict(env, info) -> bool | None:
     return verified if isinstance(verified, bool) else episode_success(info)
 
 
+def _decide_apart(env, policy: PolicyProcess, observation):
+    """Show the policy only what it may see, and check what it answers."""
+    space = env.action_space
+    action = policy(policy_observation(env.observation_space, observation))
+    action = from_wire(action, space)
+    if not space.contains(action):
+        raise PolicyError("The policy's action is outside the action space")
+    return action
+
+
 def run_seed(env, act: Callable, seed: int, max_steps: int) -> dict:
-    """Run one episode until it terminates, truncates, or uses ``max_steps``."""
+    """Run one episode until it terminates, truncates, or uses ``max_steps``.
+
+    A ``PolicyProcess`` starts anew after the reset. If it fails, the episode counts
+    as failed and has an ``error``.
+    """
+    apart = isinstance(act, PolicyProcess)
     observation, _ = env.reset(seed=seed)
-    total, length, terminated, truncated = 0.0, 0, False, False
-    while length < max_steps and not (terminated or truncated):
-        observation, reward, terminated, truncated, info = env.step(act(observation))
-        total += float(reward)
-        length += 1
+    total, length, terminated, truncated, error = 0.0, 0, False, False, None
+    try:
+        with act if apart else nullcontext():
+            while length < max_steps and not (terminated or truncated):
+                action = (
+                    _decide_apart(env, act, observation) if apart else act(observation)
+                )
+                observation, reward, terminated, truncated, info = env.step(action)
+                total += float(reward)
+                length += 1
+    except PolicyError as failure:
+        error = str(failure)
     if not isfinite(total):
         raise ValueError(f"The episode for seed {seed} has a non-finite return")
     ended = bool(terminated or truncated)
-    return {
+    result = {
         "seed": seed,
         "return": total,
         "length": length,
         "terminated": bool(terminated),
         "truncated": bool(truncated),
-        "step_capped": not ended,
+        "step_capped": not ended and error is None,
         "success": _verdict(env, info) if ended else None,
     }
+    return result if error is None else result | {"success": False, "error": error}
 
 
 def summarize(results: Sequence[dict]) -> dict:
@@ -80,7 +106,11 @@ def summarize(results: Sequence[dict]) -> dict:
 def evaluate_episodes(
     env, act: Callable, seeds: Sequence[int], *, max_steps: int = DEFAULT_EPISODE_STEPS
 ) -> dict:
-    """Run ``act(observation)`` for one episode per seed and report every episode."""
+    """Run ``act(observation)`` for one episode per seed and report every episode.
+
+    Pass a ``PolicyProcess`` as ``act`` to keep a policy apart from the environment.
+    It then sees only the ``actor`` (or ``policy``) group of the observation.
+    """
     seeds = check_seeds("seeds", seeds)
     if not seeds:
         raise ValueError("Specify at least one evaluation seed")

@@ -13,6 +13,8 @@ from ..envs import ActionTermCfg, ObservationTermCfg
 class RobotIO:
     action_space: Space
     actions: ActionTermCfg
+    # The "actor" group is all that a policy may see. Every other group, such as
+    # "critic", stays with the host.
     observations: Mapping[str, Mapping[str, ObservationTermCfg]]
 
 
