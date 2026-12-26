@@ -129,7 +129,7 @@ Use the same rule for a sensor on the arm, such as `robots.rizon.sensors.wrist.f
 
 **Match the command to the quantity.** Use `position.target` only when the controller sets a position. A torque command belongs under `torque.target`. Bind each vector in its own order. YAM has eight joint positions and seven controls. A single gripper command does not give you two independent finger targets.
 
-**Read a pair of traces.** Try this with [Vuer Lab from the main branch](https://github.com/fortyfive-labs/vuer-env/tree/main/packages/vuer-lab#read-a-recorded-joint-by-name). Here the first joint in the measured positions is the second joint in the commands.
+**Read a pair of traces.** Try this with [Vuer Lab from the main branch](https://github.com/fortyfive-labs/vuer-lab/tree/main/packages/vuer-lab#read-a-recorded-joint-by-name). Here the first joint in the measured positions is the second joint in the commands.
 
 ```python
 import numpy as np
@@ -230,7 +230,7 @@ This writes measured arm and cube states to four numeric MCAP topics, reads them
 
 **Keep the same names in MCAP and Dash.** The numeric exporter keeps the original column paths as MCAP topics. One topic such as `/robots/rizon/hand/joints` carries several angles. The dotted name selects one of them. Replacing each slash with a dot would lose the joint ID and the quantity.
 
-For a Vuer Lab numeric MCAP exported from a recording that has `metadata.signals`, use the [standalone checker](https://github.com/fortyfive-labs/vuer-env/blob/main/packages/vuer-lab/src/vuer_lab/check_signals.py) from the source checkout. Install `pyyaml` and `mcap` for these two formats. This writes a new file with just the bindings for the exported topics.
+For a Vuer Lab numeric MCAP exported from a recording that has `metadata.signals`, use the [standalone checker](https://github.com/fortyfive-labs/vuer-lab/blob/main/packages/vuer-lab/src/vuer_lab/check_signals.py) from the source checkout. Install `pyyaml` and `mcap` for these two formats. This writes a new file with just the bindings for the exported topics.
 
 ```sh
 python -m vuer_lab.check_signals trial/composition.yaml \
