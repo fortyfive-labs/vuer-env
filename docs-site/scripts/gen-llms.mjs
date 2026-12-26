@@ -330,6 +330,10 @@ async function main() {
 
   await writeFile(join(DIST_DIR, 'llms.txt'), buildLlmsTxt())
   await writeFile(join(DIST_DIR, 'llms-full.txt'), buildLlmsFullTxt())
+  // scripts/deploy.mjs reads this to see which commit is live.
+  const { version } = JSON.parse(await readFile(join(DOCS_DIR, 'package.json'), 'utf8'))
+  const revision = process.env.COMMIT_REF || execFileSync('git', ['rev-parse', 'HEAD'], { cwd: DOCS_DIR, encoding: 'utf8' }).trim()
+  await writeFile(join(DIST_DIR, 'release.json'), JSON.stringify({ version, revision, pages: pages.length }) + '\n')
   console.log('✓ index   llms.txt, llms-full.txt')
 
   const zipPath = join(DIST_DIR, 'skills', `${SKILL_NAME}.zip`)

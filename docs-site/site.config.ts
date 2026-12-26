@@ -1,4 +1,7 @@
 import { initDocs } from '@dreamlake/dockit'
+
+declare const __APP_VERSION__: string
+
 const pageMetadata = import.meta.glob<{ section?: string; title?: string }>(
   './pages/**/+Page.mdx', { eager: true, query: '?frontmatter', import: 'default' },
 )
@@ -59,7 +62,7 @@ initDocs({
     url: 'https://vuer-lab.dreamlake.ai',
     skill: 'vuer-lab-docs',
     summary: 'Use one Python environment API for simulation and robot integrations. Load a robot, run a policy and replay a demonstration against the simulation that recorded it.',
-    versionChips: [],
+    versionChips: [{ label: 'vuer-lab', version: __APP_VERSION__, dropdown: true }],
     themeToggle: 'cycle',
     docsPagesPath: 'docs-site/pages',
   },

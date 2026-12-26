@@ -19,3 +19,15 @@ Access-Control-Allow-Origin = "*"
 for = "/*.md"
 [headers.values]
 Content-Type = "text/markdown; charset=utf-8"
+
+[[headers]]
+for = "/release.json"
+[headers.values]
+Cache-Control = "no-cache"
+
+# The menu on an old version reads the list of the live site.
+[[headers]]
+for = "/versions.json"
+[headers.values]
+Access-Control-Allow-Origin = "*"
+Cache-Control = "no-cache"
