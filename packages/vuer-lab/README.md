@@ -331,8 +331,19 @@ with open_env(Path("yam-tasks"), task="cube_lift") as env:
 
 `open_env` runs Python code from the bundle. Open only bundles you trust.
 
-**The environment** is a `kind: env` entry that names a backend. The backend
-file returns the scene and the robot, and knows no task.
+`bundles.json` needs one short entry for each folder:
+
+```json
+{
+  "entries": {
+    "yam-workbench": { "kind": "env", "uses": ["envs/yam-workbench/"] },
+    "cube-lift": { "kind": "task", "uses": ["tasks/cube-lift/"] }
+  }
+}
+```
+
+**The environment** is a folder with `env.py`. It returns the scene and the
+robot, and knows no task.
 
 ```python
 def make_scene():
@@ -350,6 +361,7 @@ class Verifier:
     def validate(self, scene): ...   # can this scene be checked?
     def reset(self, scene): ...      # check and remember the start
     def check(self, scene): ...      # return True once the task is done
+    def failed(self, scene): ...     # optional: names of the checks not met, for env.failed
 ```
 
 | Need | Do |
@@ -357,6 +369,7 @@ class Verifier:
 | Use a task from another checkout | Pass `tasks={"cube_lift": "path/to/cube-lift"}`. |
 | Score with a pinned verifier | Pass `tasks={"cube_lift": load_task(folder, verifier="pinned.py")}`. |
 | Add training rewards or a step limit | Add `task.py` with `build(instruction)` that returns a `Task`. |
+| Run one env in several simulators | Name a file for each in the env's `backends`. |
 | Open it by ID, as in Gym | `register("yam/cube-lift", partial(open_env, root, task="cube_lift"))` from `vuer_env`. |
 
 An entry named `cube-lift` has the task ID `cube_lift`.

@@ -65,6 +65,9 @@ class Verifier:
 
     def check(self, scene):
         return scene.entities["cube"].height %s 0.5
+
+    def failed(self, scene):
+        return [] if self.check(scene) else ["the cube is where it belongs"]
 """
 
 
@@ -79,13 +82,7 @@ class OpenEnv(unittest.TestCase):
         for name in ("VUER_ENV_BACKEND", "DL_ENV_BACKEND"):
             os.environ.pop(name, None)
         self.entries = {
-            "bench": {
-                "kind": "env",
-                "uses": ["envs/bench/"],
-                "backends": {"mujoco": "#mujoco"},
-                "defaultBackend": "mujoco",
-            },
-            "mujoco": {"kind": "backend", "path": "envs/bench/env.py"},
+            "bench": {"kind": "env", "uses": ["envs/bench/"]},
         }
         (self.root / "envs/bench").mkdir(parents=True)
         (self.root / "envs/bench/env.py").write_text(ENV)
@@ -111,8 +108,10 @@ class OpenEnv(unittest.TestCase):
             self.assertEqual(env.commands["instruction"], "Lift the cube.")
             env.step([0.2])
             self.assertFalse(env.verified)
+            self.assertEqual(env.failed, ["the cube is where it belongs"])
             env.step([0.9])
             self.assertTrue(env.verified)
+            self.assertEqual(env.failed, [])
             env.end_episode()
             env.select_task({"task": "cube_lower"})
             env.reset(seed=0)
@@ -120,6 +119,19 @@ class OpenEnv(unittest.TestCase):
             env.step([0.2])
             self.assertTrue(env.verified)
             self.assertIs(env.scene, scene)
+
+    def test_an_env_can_name_a_backend(self):
+        (self.root / "envs/bench/env.py").rename(self.root / "envs/bench/sim.py")
+        with self.assertRaisesRegex(ValueError, "Env 'bench' needs an env.py"):
+            open_env(self.root, task="cube_lift")
+        self.entries["bench"] |= {
+            "backends": {"mujoco": "#mujoco"},
+            "defaultBackend": "mujoco",
+        }
+        self.entries["mujoco"] = {"kind": "backend", "path": "envs/bench/sim.py"}
+        self.save()
+        with open_env(self.root, task="cube_lift") as env:
+            env.reset(seed=0)
 
     def test_a_task_from_elsewhere_and_a_pinned_verifier(self):
         folder = self.root / "tasks/cube-lift"
@@ -157,10 +169,10 @@ class OpenEnv(unittest.TestCase):
     def test_a_missing_entity_closes_the_scene(self):
         path = self.root / "tasks/cube-lift/verifier.py"
         path.write_text(path.read_text().replace('{"cube"}', '{"tray"}'))
-        with patch("vuer_lab.bundles._load_backend") as load:
+        with patch("vuer_lab.bundles._load_env") as load:
             closed = []
             namespace = {}
-            exec(ENV, namespace)
+            exec(ENV, namespace)  # noqa: S102  the test's own text
             scene, robot = namespace["make_scene"]()
             scene.close = lambda: closed.append(True)
             load.return_value = (

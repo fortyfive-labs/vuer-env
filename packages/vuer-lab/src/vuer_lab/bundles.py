@@ -61,18 +61,33 @@ def _load_backend(root, index, entries, name):
     return path, load_module(path)
 
 
+def _folder(root, entry, file):
+    """The first folder in the entry's ``uses`` that holds the file, or ``None``."""
+    for item in entry.get("uses", []):
+        folder = (root / item).resolve()
+        if folder.is_relative_to(root) and (folder / file).is_file():
+            return folder
+    return None
+
+
 def _task_folders(root, entries):
     """The task entries written as text, by task ID. ``cube-lift`` becomes ``cube_lift``."""
-    folders = {}
-    for name, entry in entries.items():
-        if entry["kind"] != "task":
-            continue
-        for item in entry.get("uses", []):
-            folder = (root / item).resolve()
-            if folder.is_relative_to(root) and (folder / "instruction.md").is_file():
-                folders[re.sub(r"[-.]", "_", name)] = folder
-                break
-    return folders
+    return {
+        re.sub(r"[-.]", "_", name): folder
+        for name, entry in entries.items()
+        if entry["kind"] == "task"
+        and (folder := _folder(root, entry, "instruction.md"))
+    }
+
+
+def _load_env(root, index, entries, name):
+    """Run the ``env.py`` in the env's folder, or the backend file it names."""
+    if entries[name].get("backends"):
+        return _load_backend(root, index, entries, name)
+    folder = _folder(root, entries[name], "env.py")
+    if folder is None:
+        raise ValueError(f"Env {name!r} needs an env.py in a folder of its uses")
+    return folder / "env.py", load_module(folder / "env.py")
 
 
 def open_env(root, env: str | None = None, *, task: str | None = None, tasks=None):
@@ -80,8 +95,9 @@ def open_env(root, env: str | None = None, *, task: str | None = None, tasks=Non
 
     ``tasks`` maps a task ID to a folder, or to a ``(provider, verifier)`` pair.
     It adds to the task entries in the bundle and wins over one with the same
-    ID. ``task`` selects the first one. The env's backend file defines
-    ``make_scene()``, which returns the scene and its ``RobotIO``.
+    ID. ``task`` selects the first one. The env's folder has an ``env.py`` that
+    defines ``make_scene()``, which returns the scene and its ``RobotIO``. An env
+    that runs in several simulators names a file for each in ``backends``.
 
     This runs Python code from the bundle. Open only bundles you trust.
     """
@@ -104,7 +120,7 @@ def open_env(root, env: str | None = None, *, task: str | None = None, tasks=Non
             source if isinstance(source, tuple) else load_task(source)
         )
         registry.register(key, provider)
-    path, module = _load_backend(root, index, entries, env)
+    path, module = _load_env(root, index, entries, env)
     make_scene = getattr(module, "make_scene", None)
     if not callable(make_scene):
         raise TypeError(f"{path} must define make_scene()")
