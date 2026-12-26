@@ -18,7 +18,7 @@ from vuer_env.vector import SyncVecEnv
 from vuer_lab.bundles import open_env, open_task, task_env
 from vuer_lab.cli import main
 from vuer_lab.episodes import check_task, evaluate_episodes
-from vuer_lab.runs import run_test, verify_run
+from vuer_lab.runs import run_evaluation, verify_run
 from vuer_lab.tasks import Ledger
 from vuer_lab.tasks.folders import load_scoring
 
@@ -209,7 +209,7 @@ class Scoring(Tasks):
 class Runs(Tasks):
     def test_from_the_command_line(self):
         out = self.root / "runs/1"
-        text = self.cli("test", "oracle", "--episodes", 3, "--out", out)
+        text = self.cli("evaluate", "oracle", "--episodes", 3, "--out", out)
         self.assertIn("seed 0: passed  held_s=0.05\n", text)
         self.assertIn("seed 2: not_evaluated  starts_high\n2 of 2 fair", text)
         self.assertEqual((out / "reward.txt").read_text(), "1.0\n")
@@ -221,7 +221,7 @@ class Runs(Tasks):
         for path, mode in (("ledger", 0o755), ("ledger/events.jsonl", 0o644)):
             self.assertEqual(stat.S_IMODE((out / path).stat().st_mode), mode)
         self.assertIn(
-            "already holds a run", self.cli("test", "nop", "--out", out, code=2)
+            "already holds a run", self.cli("evaluate", "nop", "--out", out, code=2)
         )
         # Judging again needs neither the simulation nor the env.
         (self.root / "envs/bench/env.py").write_text("raise RuntimeError")
@@ -236,13 +236,67 @@ class Runs(Tasks):
         self.assertIn("2 verdicts differ from the run", text)
         self.assertEqual((out / "ledger/events.jsonl").read_bytes(), before)
 
+    def test_the_folder_is_ready_for_dreamlake_and_one_command_uploads_it(self):
+        out = self.root / "run"
+        self.cli("evaluate", "oracle", "--episodes", 3, "--out", out)
+        report = json.loads((out / "aggregate.json").read_text())
+        self.assertTrue(report["complete"])
+        self.assertEqual(len(report["rows"]), 3)
+        self.assertEqual([view["metric"] for view in report["views"]], ["held_s"])
+        for file in [out / ".dreamrc", *out.glob("metric-*/*")]:
+            self.assertEqual(stat.S_IMODE(file.stat().st_mode), 0o644)
+
+        tools, said = self.root / "bin", self.root / "said"
+        tools.mkdir()
+        (tools / "dl").write_text(
+            f'#!/bin/sh\necho "$@" >> {said}\n'
+            '[ "$2" = create ] && echo "(409) already exists" >&2 && exit 1\n'
+            "echo Source: here\n"
+        )
+        (tools / "dl").chmod(0o755)
+        with patch.dict(os.environ, {"PATH": f"{tools}:{os.environ['PATH']}"}):
+            self.assertEqual(self.cli("upload", out, "team/runs"), "Source: here\n")
+        create, upload = said.read_text().splitlines()
+        self.assertIn("create runs --visibility private --namespace team", create)
+        self.assertIn(f"--to cube-raise/{report['evaluationId'][:8]} -r", upload)
+        self.assertIn("NAMESPACE/SOURCE", self.cli("upload", out, "runs", code=2))
+
+    def test_every_episode_is_one_dash_run_and_a_failure_there_keeps_the_score(self):
+        saved, broken = [], []
+
+        def dash(project, task):
+            def save(evaluation, result, ledger):
+                if broken:
+                    raise ConnectionError("no network")
+                saved.append((project, task, result["seed"], len(ledger["height_m"])))
+                return f"https://dreamlake.ai/{project.replace('/', '/dash/')}/{result['seed']}"
+
+            return save
+
+        with patch("vuer_lab.runs.dash_episodes", dash):
+            words = ("evaluate", "oracle", "--episodes", 2, "--dash", "team/arm")
+            self.assertIn("--dash needs --out", self.cli(*words, code=2))
+            self.cli(*words, "--out", self.root / "a")
+            broken.append(True)
+            text = self.cli(*words, "--out", self.root / "b")
+        self.assertEqual(
+            [row[:3] for row in saved], [("team/arm", "cube-raise", i) for i in (0, 1)]
+        )
+        rows = json.loads((self.root / "a/aggregate.json").read_text())["rows"]
+        self.assertEqual(
+            [[a["uri"] for a in row["attempt"]["artifacts"]] for row in rows],
+            [[f"https://dreamlake.ai/team/dash/arm/{i}"] for i in (0, 1)],
+        )
+        self.assertIn("2 of 2 fair starts passed\n2 episodes are not in Dash", text)
+        self.assertEqual((self.root / "b/reward.txt").read_text(), "1.0\n")
+
     def test_many_steps_are_stored_in_groups_and_read_back_exactly(self):
         path = self.root / "envs/bench/env.py"
         path.write_text(
             path.read_text().replace("episode_steps=5", "episode_steps=250")
         )
         env, out = self.open(), self.root / "run"
-        run_test(env, "oracle", [0], out=out)
+        run_evaluation(env, "oracle", [0], out=out)
         events = [json.loads(x) for x in (out / "ledger/events.jsonl").open()]
         groups = [e for e in events if e["type"] == "metric.samples"]
         self.assertEqual([e["step"] for e in groups], [0, 100, 200])
@@ -259,7 +313,7 @@ class Runs(Tasks):
             "        raise ValueError('a\\x00b\\x1b[2J\\nsecond line')\n"
         )
         out = self.root / "run"
-        results = run_test(self.open(), policy, [0, 2], out=out)
+        results = run_evaluation(self.open(), policy, [0, 2], out=out)
         # A start that is not fair does not count, whatever the policy does.
         self.assertEqual([r["verdict"] for r in results], ["failed", "not_evaluated"])
         self.assertRegex(results[0]["reason"], "^policy_error: .*second line$")
@@ -271,21 +325,21 @@ class Runs(Tasks):
         env, out = self.open(), self.root / "run"
         env.scene.step = None
         with self.assertRaises(TypeError):
-            run_test(env, "oracle", [0], out=out)
+            run_evaluation(env, "oracle", [0], out=out)
         self.assertFalse((out / "reward.txt").exists())
         self.assertEqual(verify_run(out, None), [])
         with (out / "ledger/events.jsonl").open("a") as file:
             file.write('{"cut off')
         self.assertEqual(verify_run(out, None), [])
         with self.assertRaisesRegex(FileNotFoundError, "Expected a policy file"):
-            run_test(self.open(), "missing.py", [0], out=self.root / "none")
+            run_evaluation(self.open(), "missing.py", [0], out=self.root / "none")
         self.assertFalse((self.root / "none").exists())
 
     def test_a_task_that_judges_during_the_simulation(self):
         out, file = self.root / "run", self.root / "lift.py"
         file.write_text(LIFT)
         with open_env(self.root, task="cube_lift") as env:
-            results = run_test(env, file, [0], out=out)
+            results = run_evaluation(env, file, [0], out=out)
         self.assertEqual(results[0]["verdict"], "passed")
         with self.assertRaisesRegex(ValueError, "had no score.py"):
             verify_run(out, None)
@@ -303,7 +357,7 @@ class Runs(Tasks):
             "            raise AssertionError('read the ledger')\n        return [0.9]\n"
         )
         self.root.chmod(0o755)
-        results = run_test(self.open(), spy, [0, 1], out=out)
+        results = run_evaluation(self.open(), spy, [0, 1], out=out)
         self.assertEqual([r["reason"] for r in results], [None, None])
 
 
@@ -354,10 +408,10 @@ class Handout(Tasks):
         policy = own / "policy.py"
         policy.write_text(LIFT)
         with patch.object(self, "root", out):
-            self.assertIn("as scoring", self.cli("test", policy, code=2))
-            text = self.cli("test", policy, "--scoring", own, "--episodes", 3)
+            self.assertIn("as scoring", self.cli("evaluate", policy, code=2))
+            text = self.cli("evaluate", policy, "--scoring", own, "--episodes", 3)
             self.assertIn("3 of 3 fair starts passed", text)
-            text = self.cli("test", "oracle", "--scoring", own, code=2)
+            text = self.cli("evaluate", "oracle", "--scoring", own, code=2)
             self.assertIn("This task has no solution", text)
 
     def test_it_gives_every_file_that_the_instruction_links(self):

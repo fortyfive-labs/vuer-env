@@ -1,8 +1,10 @@
-"""Test a policy on a task and keep the ledger, or judge a finished run again."""
+"""Evaluate a policy on a task and keep the ledger, or judge a finished run again."""
 
 import hashlib
 import json
 import os
+import shutil
+import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from uuid import uuid4
@@ -10,6 +12,7 @@ from uuid import uuid4
 from .agents import is_agent, solution
 from .bundles import _task_id
 from .config import check_seeds
+from .dash import dash_episodes
 from .episodes import run_seed
 from .policy_process import PolicyProcess
 from .tasks.scoring import BROKE, SCORE, VERIFIER, Ledger, judge
@@ -76,12 +79,13 @@ class _Record:
             "collection": {"complete": True, "observations": []},
             "source": {"provider": "local"},
         }
+        self.suite, self.id = suite, str(uuid4())
         made = not out.exists()
         out.mkdir(parents=True, exist_ok=True)
         if made or os.geteuid() == 0:
             out.chmod(0o755)  # others may read it, but only this user may write
         self.recorder = Recorder(
-            suite, self.folder, run_id=str(uuid4()), attempt_id="attempt-1"
+            suite, self.folder, run_id=self.id, attempt_id="attempt-1"
         )
         self.folder.chmod(0o700)  # a policy must not read its score while it runs
         self.reward.write_text("0\n")  # stands if a policy manages to end this process
@@ -97,12 +101,34 @@ class _Record:
         self.folder.chmod(0o755)
         for file in self.folder.iterdir():
             file.chmod(0o644)
+        self._show()
         rate = pass_rate(verdicts)
         if stopped is None and rate is not None:
             self.reward.write_text(f"{rate}\n")
             self.reward.chmod(0o644)
         else:
             self.reward.unlink()  # nothing was measured, which is not a 0
+
+    def _show(self):
+        """Write the report and the heatmaps that DreamLake's Evaluations and Sources read."""
+        from dreamlake_eval import manifest, write_aggregate
+
+        out, report = self.folder.parent, self.recorder.snapshot()
+        metrics = {
+            name
+            for trial in report["trials"]
+            for name in (trial["attempt"] or {}).get("metrics", ())
+        }
+        plan = manifest(report["runId"], {report["jobId"]: self.suite})
+        made = write_aggregate(
+            plan, [self.folder / "eval.json"], out, metrics=sorted(metrics)
+        )
+        for name in ("aggregate.json", "cict.json", ".dreamrc"):
+            (out / name).chmod(0o644)
+        for view in made["views"]:
+            (out / view["directory"]).chmod(0o755)
+            for file in (out / view["directory"]).iterdir():
+                file.chmod(0o644)
 
 
 def pass_rate(verdicts) -> float | None:
@@ -111,12 +137,13 @@ def pass_rate(verdicts) -> float | None:
     return sum(verdict == "passed" for verdict in fair) / len(fair) if fair else None
 
 
-def run_test(
+def run_evaluation(
     env,
     policy,
     seeds: Sequence[int],
     *,
     out=None,
+    dash: str | None = None,
     context: Mapping | None = None,
     max_steps: int | None = None,
     name: str | None = None,
@@ -125,7 +152,9 @@ def run_test(
     """Run a policy file or an agent from each start, and judge every episode.
 
     ``out`` is a new folder for the ledger and ``reward.txt``, the share of fair starts
-    that passed. ``context`` is stored with every trial, for example the exact versions
+    that passed. DreamLake can show that folder as it is. ``dash`` is
+    ``NAMESPACE/PROJECT``: every episode becomes one Dash run there, with its curves, and
+    the ledger keeps its address. ``context`` is stored with every trial, for example the exact versions
     of the task and the environment. ``name`` is what the task is called there, instead
     of its ID. ``say`` is called with each result.
     """
@@ -136,6 +165,9 @@ def run_test(
     policy = policy if isinstance(policy, PolicyProcess) else PolicyProcess(policy)
     name = name or host.task_id
     context = {**(context or {}), "task": name, **_describe(env, policy)}
+    if dash and out is None:
+        raise ValueError("--dash needs --out: the ledger keeps the address of each run")
+    save_curves = dash_episodes(dash, name) if dash else None
     record = None if out is None else _Record(out, name, seeds, context)
     results, stopped = [], None
     try:
@@ -150,6 +182,14 @@ def run_test(
             )
             if "verdict" not in result:
                 result |= _outcome(result)
+            if save_curves and host.scoring:
+                try:
+                    url = save_curves(record.id, result, host.scoring.ledger)
+                except Exception as error:  # the score must not depend on a website
+                    result["dash_error"] = f"{type(error).__name__}: {error}"
+                else:
+                    trial.artifact(url, name="Dash run")
+                    result["dash"] = url
             if trial:
                 trial.complete("completed", result["verdict"], reason=result["reason"])
             results.append(result)
@@ -217,6 +257,38 @@ def verify_run(out, verify, task: str | None = None) -> list[dict]:
                 }
             )
     return results
+
+
+def upload(out, source: str) -> str:
+    """Copy a finished run to ``NAMESPACE/SOURCE`` and return what ``dl`` says.
+
+    The Source is made private if there is none. The run gets a folder of its own,
+    ``TASK/`` and the start of its ID.
+    """
+    out = Path(out)
+    namespace, slash, name = source.partition("/")
+    if not (namespace and slash and name) or "/" in name:
+        raise ValueError(f"Name the Source as NAMESPACE/SOURCE, not {source!r}")
+    if not (out / "aggregate.json").is_file():
+        raise ValueError(f"{out} is not a finished run of vuer-lab evaluate")
+    if shutil.which("dl") is None:
+        raise ValueError("Uploading needs the DreamLake command, dl, and a login")
+    report = json.loads((out / LEDGER / "eval.json").read_text(encoding="utf-8"))
+    at = ["--namespace", namespace]
+    made = _dl("source", "create", name, "--visibility", "private", *at)
+    if made.returncode and "already exists" not in made.stderr + made.stdout:
+        raise ValueError(f"dl could not make {source}: {made.stderr.strip()}")
+    folder = f"{report['suiteId']}/{report['runId'][:8]}"
+    sent = _dl(
+        "source", "upload", str(out), "--source", name, "--to", folder, "-r", *at
+    )
+    if sent.returncode:
+        raise ValueError(f"dl could not upload {out}: {sent.stderr.strip()}")
+    return (sent.stdout.strip() or sent.stderr.strip()).splitlines()[-1]
+
+
+def _dl(*words):
+    return subprocess.run(["dl", *words], capture_output=True, text=True, check=False)
 
 
 def _extend(ledger, samples):

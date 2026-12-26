@@ -1,9 +1,11 @@
-"""Record independent training runs with the native Experiment SDK."""
+"""Record training runs and evaluated episodes with the native Experiment SDK."""
 
 import json
 import os
-from contextlib import nullcontext
-from urllib.parse import urlsplit, urlunsplit
+import re
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
+from io import StringIO
+from urllib.parse import quote, urlsplit, urlunsplit
 
 from .config import episode_seeds, is_remote, is_shared_memory
 
@@ -132,3 +134,62 @@ def start_run(run, config, algorithm):
     save_dashboard(run, config)
     run.files("config").save_json(params, to="params.json")
     run.logs.info("Vuer Lab training started")
+
+
+def dash_episodes(project, task):
+    """Return a function that saves one episode as one Dash run and returns its address.
+
+    ``project`` is ``NAMESPACE/PROJECT``. Evaluations shows "Open in Dash" for a test
+    with exactly one such address.
+    """
+    parts = project.split("/")
+    if len(parts) != 2 or not all(re.fullmatch(r"[\w.-]+", part) for part in parts):
+        raise ValueError(f"--dash takes NAMESPACE/PROJECT, not {project!r}")
+    try:
+        from dreamlake import Experiment
+    except ImportError as error:
+        raise ValueError("--dash needs vuer-lab[dash]") from error
+    server = os.environ.get("DREAMLAKE_REMOTE", "https://api.dreamlake.ai")
+
+    def save(evaluation, result, ledger):
+        name = f"seed-{result['seed']}"
+        with redirect_stdout(StringIO()), redirect_stderr(StringIO()):  # its banners
+            experiment = Experiment(
+                prefix=f"{project}/{task}/{evaluation[:8]}/{name}",
+                tags=["vuer-lab", "evaluation", task],
+                metadata={"runner": "vuer-lab", "evaluation": evaluation},
+                root=None,
+                url=server,
+            )
+            with experiment.run as run:
+                run.params.set(
+                    task=task,
+                    seed=result["seed"],
+                    verdict=result["verdict"],
+                    reason=result["reason"] or "",
+                )
+                charts = [
+                    {
+                        "ctype": "line",
+                        "section": "episode",
+                        "title": metric,
+                        "xKey": "steps.time_s",
+                        "yKey": f"steps.{metric}",
+                    }
+                    for metric in ledger.columns
+                ]
+                run.files().save_text(
+                    json.dumps({"charts": charts}, indent=2) + "\n", to=".dreamrc"
+                )
+                steps = run.metrics("steps")
+                for step, row in enumerate(zip(*ledger.columns.values(), strict=True)):
+                    values = dict(zip(ledger.columns, row, strict=True))
+                    steps.log(time_s=round(step * ledger.step_s, 6), **values)
+                if ledger.results:
+                    run.metrics("result").log(**ledger.results)
+            if not experiment.id:
+                raise RuntimeError(f"Dash gave no address for {name}")
+        path = "/".join(quote(part, safe="") for part in (*parts[1:], experiment.id))
+        return f"https://dreamlake.ai/{quote(parts[0], safe='')}/dash/{path}"
+
+    return save

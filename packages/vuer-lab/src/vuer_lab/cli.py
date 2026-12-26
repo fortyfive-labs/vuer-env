@@ -117,17 +117,20 @@ def _print_total(results):
     print(f"{verdicts.count('passed')} of {len(verdicts) - unfair} fair starts passed")
     if unfair:
         print(f"{unfair} starts were not fair and do not count")
+    lost = [result["dash_error"] for result in results if "dash_error" in result]
+    if lost:
+        print(f"{len(lost)} episodes are not in Dash, the first: {lost[0]}")
 
 
-def test_task(args):
-    """Run ``test``: one policy, judged and stored."""
+def evaluate_task(args):
+    """Run ``evaluate``: one policy, judged and stored."""
     from .bundles import task_env, task_name
     from .policy_process import PolicyProcess
-    from .runs import run_test
+    from .runs import run_evaluation
 
     seeds = _starts(args, 20)
     if not _runs_apart(args.policy):
-        raise ValueError("test takes a .py policy file, nop, oracle or oracle:NAME")
+        raise ValueError("evaluate takes a .py policy file, nop, oracle or oracle:NAME")
     context = read_object(args.versions) if args.versions else {}
     title = None
     with _open(args, args.scoring) as env:
@@ -135,11 +138,12 @@ def test_task(args):
             title = task_name(args.bundle, env.task_id)
             name = args.env or task_env(args.bundle, env.task_id)
             context |= {"env": name} if name else {}
-        results = run_test(
+        results = run_evaluation(
             env,
             PolicyProcess(args.policy, inputs=dict(args.input)),
             seeds,
             out=args.out,
+            dash=args.dash,
             context=context,
             max_steps=args.max_episode_steps,
             name=title,
@@ -163,6 +167,13 @@ def verify_again(args):
     _print_total(results)
     changed = sum(result["verdict"] != result["before"] for result in results)
     print(f"{changed} verdicts differ from the run")
+
+
+def upload_run(args):
+    """Run ``upload``: put a finished run in a Source, with the ``dl`` command."""
+    from .runs import upload
+
+    print(upload(args.run, args.source))
 
 
 def hand_out(args):
@@ -300,28 +311,46 @@ def main(argv=None):
         help="check that doing nothing fails a task, and run its solutions",
     )
     check.add_argument("--output", type=Path, help="also write the JSON report here")
-    test = commands.add_parser(
-        "test", parents=[episodes], help="test a policy on a task and keep the ledger"
+    evaluate = commands.add_parser(
+        "evaluate",
+        parents=[episodes],
+        help="score a policy on a task and keep the ledger",
     )
-    test.add_argument(
+    evaluate.add_argument(
         "policy", type=Path, help="a .py policy file, nop, oracle or oracle:NAME"
     )
-    test.add_argument(
-        "--out", type=Path, help="a new folder for the ledger and reward.txt"
+    evaluate.add_argument(
+        "--out",
+        type=Path,
+        help="a new folder for the ledger, reward.txt and the report DreamLake shows",
     )
-    test.add_argument(
+    evaluate.add_argument(
+        "--dash",
+        metavar="NAMESPACE/PROJECT",
+        help="also save every episode as a Dash run, and its address in the ledger",
+    )
+    evaluate.add_argument(
         "--versions", type=Path, help="a JSON object to store with every episode"
     )
     verify = commands.add_parser(
         "verify", help="judge a finished run again, without the simulation"
     )
-    verify.add_argument("run", type=Path, help="the --out folder of vuer-lab test")
-    for command in (test, verify):
+    verify.add_argument("run", type=Path, help="the --out folder of vuer-lab evaluate")
+    for command in (evaluate, verify):
         command.add_argument(
             "--scoring",
             type=Path,
             help="a folder with the score.py and verifier.py to use instead of the task's",
         )
+    upload = commands.add_parser(
+        "upload", help="show a finished run in DreamLake, from your own computer"
+    )
+    upload.add_argument("run", type=Path, help="the --out folder of vuer-lab evaluate")
+    upload.add_argument(
+        "source",
+        metavar="NAMESPACE/SOURCE",
+        help="made as a private Source if there is none",
+    )
     handout = commands.add_parser(
         "handout", help="make the folder of a task that a coding agent may see"
     )
@@ -350,7 +379,12 @@ def main(argv=None):
         target, bundle_ref = None, ""
         if args.task and not args.bundle:
             raise ValueError("--task requires --bundle")
-        own = {"test": test_task, "verify": verify_again, "handout": hand_out}
+        own = {
+            "evaluate": evaluate_task,
+            "verify": verify_again,
+            "upload": upload_run,
+            "handout": hand_out,
+        }
         if args.command in own:
             own[args.command](args)
             return
