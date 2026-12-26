@@ -89,19 +89,19 @@ class _Record:
         )
         self.folder.chmod(0o700)  # a policy must not read its score while it runs
         self.reward.write_text("0\n")  # stands if a policy manages to end this process
+        self.show()  # DreamLake finds the folder by cicd.json, also if this process is killed
 
     def close(self, verdicts, stopped=None):
         """Every policy has ended, so everybody may read the ledger now."""
         if stopped is None:
             self.recorder.finish()
         else:
-            self.recorder.finish(
-                exit_code=2, interrupted=isinstance(stopped, KeyboardInterrupt)
-            )
+            told = isinstance(stopped, (KeyboardInterrupt, SystemExit))
+            self.recorder.finish(exit_code=2, interrupted=told)
         self.folder.chmod(0o755)
         for file in self.folder.iterdir():
             file.chmod(0o644)
-        self._show()
+        self.show(everybody=True)
         rate = pass_rate(verdicts)
         if stopped is None and rate is not None:
             self.reward.write_text(f"{rate}\n")
@@ -109,8 +109,11 @@ class _Record:
         else:
             self.reward.unlink()  # nothing was measured, which is not a 0
 
-    def _show(self):
-        """Write the report and the heatmaps that DreamLake's Evaluations and Sources read."""
+    def show(self, everybody=False):
+        """Write the report and the heatmaps that DreamLake's Evaluations and Sources read.
+
+        Only this user can read them until ``everybody`` may.
+        """
         from dreamlake_eval import manifest, write_aggregate
 
         out, report = self.folder.parent, self.recorder.snapshot()
@@ -123,7 +126,9 @@ class _Record:
         made = write_aggregate(
             plan, [self.folder / "eval.json"], out, metrics=sorted(metrics)
         )
-        for name in ("aggregate.json", "cict.json", ".dreamrc"):
+        if not everybody:
+            return
+        for name in ("aggregate.json", "cicd.json", ".dreamrc"):
             (out / name).chmod(0o644)
         for view in made["views"]:
             (out / view["directory"]).chmod(0o755)
@@ -192,6 +197,7 @@ def run_evaluation(
                     result["dash"] = url
             if trial:
                 trial.complete("completed", result["verdict"], reason=result["reason"])
+                record.show()
             results.append(result)
             say(result)
     except BaseException as error:

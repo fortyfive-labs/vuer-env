@@ -4,8 +4,11 @@ import contextlib
 import io
 import json
 import os
+import signal
 import stat
+import subprocess
 import sys
+import time
 import unittest
 import warnings
 from importlib.util import find_spec
@@ -17,6 +20,7 @@ from vuer_env.vector import SyncVecEnv
 
 from vuer_lab.bundles import open_env, open_task, task_env
 from vuer_lab.cli import main
+from vuer_lab.dash import origin
 from vuer_lab.episodes import check_task, evaluate_episodes
 from vuer_lab.runs import run_evaluation, verify_run
 from vuer_lab.tasks import Ledger
@@ -54,6 +58,12 @@ LIFT = "class Policy:\n    def __call__(self, now):\n        return [0.9]\n"
 
 class Tasks(unittest.TestCase):
     def setUp(self):
+        # The tests may themselves run in a GitHub job or on a DreamLake machine.
+        ours = ("GITHUB_", "DREAMLAKE_")
+        kept = {k: v for k, v in os.environ.items() if not k.startswith(ours)}
+        clean = patch.dict(os.environ, kept, clear=True)
+        clean.start()
+        self.addCleanup(clean.stop)
         catch = warnings.catch_warnings()
         catch.__enter__()
         self.addCleanup(catch.__exit__, None, None, None)
@@ -290,6 +300,131 @@ class Runs(Tasks):
         self.assertIn("2 of 2 fair starts passed\n2 episodes are not in Dash", text)
         self.assertEqual((self.root / "b/reward.txt").read_text(), "1.0\n")
 
+    def test_on_a_dreamlake_machine_nothing_has_to_be_named(self):
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.root)
+        asked = []
+
+        def dash(project, task):
+            if project.count("/") != 1:
+                raise ValueError("not a project")
+            asked.append(project)
+
+            def save(evaluation, result, ledger):
+                raise ConnectionError("no network")
+
+            return save
+
+        words = ("evaluate", "oracle", "--episodes", 1)
+        os.environ["DREAMLAKE_DASH"] = "team/arm"
+        with patch("vuer_lab.dash.dash_episodes", dash), patch(
+            "vuer_lab.runs.dash_episodes", dash
+        ):
+            text = self.cli(*words)  # not on a machine: nothing is stored
+            self.assertIn("DREAMLAKE_DASH is not used: add --out", text)
+            self.assertIn("1 of 1 fair starts passed", text)
+            self.assertEqual((asked, (self.root / "outputs").exists()), ([], False))
+
+            os.environ["DREAMLAKE_RUN_DIR"] = str(self.root / "machine")
+            text = self.cli(*words)
+            self.assertIn("1 episodes are not in Dash, the first: Connection", text)
+            self.assertIn("Results: outputs/cube-raise\n", text)
+            self.assertEqual(set(asked), {"team/arm"})
+            self.assertIn("Results: outputs/cube-raise-2\n", self.cli(*words))
+            for folder in ("cube-raise", "cube-raise-2"):
+                self.assertTrue((self.root / "outputs" / folder / "cicd.json").exists())
+
+            asked.clear()
+            text = self.cli(*words, "--out", "mine", "--dash", "team/other")
+            self.assertEqual((set(asked), "Results:" in text), ({"team/other"}, False))
+            os.environ["DREAMLAKE_DASH"] = "wrong"
+            text = self.cli(*words)
+            self.assertIn("DREAMLAKE_DASH is not used: not a project", text)
+            self.assertIn("1 of 1 fair starts passed", text)
+        with patch("vuer_lab.cli.find_spec", return_value=None):
+            self.assertIn("install vuer-lab[eval]", self.cli(*words))
+
+    def test_a_dash_run_knows_its_origin_and_nothing_else(self):
+        self.assertEqual(origin(), {})
+        os.environ.update(
+            DREAMLAKE_RUN_URL="https://dreamlake.ai/run",
+            GITHUB_REPOSITORY="team/tasks",
+            GITHUB_SHA="abc",
+            GITHUB_RUN_ID="7",
+            GITHUB_TOKEN="secret",
+            DREAMLAKE_API_KEY="secret",
+        )
+        known = {
+            "origin.dreamlake_run": "https://dreamlake.ai/run",
+            "origin.repository": "team/tasks",
+            "origin.commit": "abc",
+            "origin.github_run": "https://github.com/team/tasks/actions/runs/7",
+        }
+        self.assertEqual(origin(), known)
+
+    def test_a_run_that_is_stopped_can_still_be_shown(self):
+        path = self.root / "envs/bench/env.py"
+        path.write_text(path.read_text().replace("episode_steps=5", "episode_steps=9"))
+        policy, waits = self.root / "slow.py", self.root / "waits"
+        policy.write_text(
+            "import time\nfrom pathlib import Path\n\n\nclass Policy:\n"
+            "    def __call__(self, now):\n"
+            f"        if Path({str(waits)!r}).exists():\n            time.sleep(15)\n"
+            "        return [0.9]\n"
+        )
+        start = "from vuer_lab.cli import main; main()"
+        self.root.chmod(0o755)  # as root, the policy runs as another user
+        for sent, code in ((signal.SIGTERM, 143), (signal.SIGKILL, -9)):
+            with self.subTest(sent=sent.name):
+                waits.unlink(missing_ok=True)
+                out = self.root / sent.name
+                words = ["--bundle", self.root, "--task", "cube-raise", "evaluate"]
+                words += [policy, "--episodes", 3, "--out", out]
+                run = subprocess.Popen(
+                    [sys.executable, "-c", start, *map(str, words)],
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                )  # fmt: skip
+                self.addCleanup(run.stdout.close)
+                self.assertIn("seed 0: passed", run.stdout.readline())
+                waits.touch()  # the second or third episode now hangs
+                time.sleep(1)
+                run.send_signal(sent)
+                self.assertEqual(run.wait(10), code)
+
+                shown = json.loads((out / "cicd.json").read_text())
+                self.assertEqual(shown["schemaVersion"], "dreamlake.cicd/v1")
+                self.assertEqual(len(shown["records"]), 3)
+                self.assertEqual(shown["records"][0]["status"], "passed")
+                for name in (".dreamrc", "aggregate.json", "ledger/eval.json"):
+                    self.assertTrue((out / name).is_file(), name)
+                judged = verify_run(out, load_scoring(self.folder).verify)
+                self.assertEqual(judged[0]["verdict"], "passed")
+                ended = json.loads((out / "ledger/eval.json").read_text())["execution"]
+                if sent == signal.SIGTERM:
+                    self.assertEqual(ended, "interrupted")
+                    self.assertFalse((out / "reward.txt").exists())
+                else:
+                    self.assertEqual(ended, "running")
+                    self.assertEqual((out / "reward.txt").read_text(), "0\n")
+
+                # The policy ended too, so it does not stand in the way of the next one.
+                waits.unlink()
+                words[-1] = self.root / f"after-{sent.name}"
+                after = subprocess.run(
+                    [sys.executable, "-c", start, *map(str, words)],
+                    capture_output=True, text=True, timeout=60,
+                )  # fmt: skip
+                self.assertIn("2 of 2 fair starts passed", after.stdout, after.stderr)
+
+    def test_a_run_stored_before_the_file_was_renamed(self):
+        out = self.root / "run"
+        self.cli("evaluate", "oracle", "--episodes", 1, "--out", out)
+        for file in list(out.rglob("cicd.json")):
+            old = file.read_text().replace("dreamlake.cicd/v1", "dreamlake.cict/v1")
+            file.with_name("cict.json").write_text(old)
+            file.unlink()
+        self.assertIn("0 verdicts differ from the run", self.cli("verify", out))
+
     def test_many_steps_are_stored_in_groups_and_read_back_exactly(self):
         path = self.root / "envs/bench/env.py"
         path.write_text(
@@ -351,6 +486,8 @@ class Runs(Tasks):
             "import os, stat\n\n\nclass Policy:\n    def __call__(self, now):\n"
             f"        mode = stat.S_IMODE(os.stat({str(out / 'ledger')!r}).st_mode)\n"
             "        assert mode == 0o700, oct(mode)\n"
+            f"        mode = stat.S_IMODE(os.stat({str(out / 'cicd.json')!r}).st_mode)\n"
+            "        assert mode == 0o600, oct(mode)\n"
             f"        if os.getuid() == 10001:\n            try:\n"
             f"                open({str(out / 'ledger/events.jsonl')!r})\n"
             "            except PermissionError:\n                return [0.9]\n"

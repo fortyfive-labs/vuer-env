@@ -327,9 +327,13 @@ def _give_up_rights():
         return
     import ctypes
 
+    prctl = ctypes.CDLL(None).prctl
     no_new_privileges = 38  # programs such as sudo cannot give rights back
-    if ctypes.CDLL(None).prctl(no_new_privileges, 1, 0, 0, 0) != 0:
+    if prctl(no_new_privileges, 1, 0, 0, 0) != 0:
         raise OSError("Cannot give up the right to gain privileges")
+    parent_death_signal = 1  # a scorer that is killed cannot end its policy
+    if prctl(parent_death_signal, signal.SIGKILL, 0, 0, 0) != 0:
+        raise OSError("Cannot end together with the scorer")
 
 
 def _limit(kind, most):

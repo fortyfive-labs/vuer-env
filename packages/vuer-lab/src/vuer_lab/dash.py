@@ -43,6 +43,26 @@ METRICS = {
 }
 
 
+def origin():
+    """Where this process runs, for a Dash run to point back to. Empty on your own computer.
+
+    Only these variables are read. The rest of the environment may hold secrets.
+    """
+    get = os.environ.get
+    repository, run = get("GITHUB_REPOSITORY"), get("GITHUB_RUN_ID")
+    github = None
+    if repository and run:
+        server = get("GITHUB_SERVER_URL", "https://github.com")
+        github = f"{server}/{repository}/actions/runs/{run}"
+    known = {
+        "dreamlake_run": get("DREAMLAKE_RUN_URL"),
+        "repository": repository,
+        "commit": get("GITHUB_SHA"),
+        "github_run": github,
+    }
+    return {f"origin.{name}": value for name, value in known.items() if value}
+
+
 def open_run(config):
     if not config.dash_prefix:
         return nullcontext(None)
@@ -130,7 +150,7 @@ def start_run(run, config, algorithm):
         host = url.netloc.rsplit("@", 1)[-1]
         params["target"] = urlunsplit((url.scheme, host, url.path, "", ""))
     params["algorithm"] = algorithm
-    run.params.set(**params)
+    run.params.set(**params, **origin())
     save_dashboard(run, config)
     run.files("config").save_json(params, to="params.json")
     run.logs.info("Vuer Lab training started")
@@ -167,6 +187,7 @@ def dash_episodes(project, task):
                     seed=result["seed"],
                     verdict=result["verdict"],
                     reason=result["reason"] or "",
+                    **origin(),
                 )
                 charts = [
                     {

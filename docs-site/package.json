@@ -1,6 +1,6 @@
 {
   "name": "vuer-lab-docs",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Vuer Lab documentation: the sim and robot env API",
   "private": true,
   "type": "module",

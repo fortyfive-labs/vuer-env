@@ -2,7 +2,12 @@
 
 import argparse
 import json
+import os
+import re
+import signal
 import sys
+from contextlib import contextmanager
+from importlib.util import find_spec
 from pathlib import Path
 
 from .config import DEFAULT_EPISODE_STEPS, configured, launch_config, sweep
@@ -122,6 +127,56 @@ def _print_total(results):
         print(f"{len(lost)} episodes are not in Dash, the first: {lost[0]}")
 
 
+def _places(args, task):
+    """Where ``evaluate`` stores the run: the folder and the Dash project.
+
+    An option always wins. On a DreamLake machine results are stored without one. What
+    only the environment asks for must not stop an evaluation, so it is skipped aloud.
+    """
+    out, dash = args.out, args.dash
+    if out is None and os.environ.get("DREAMLAKE_RUN_DIR"):
+        if find_spec("dreamlake_eval"):
+            out = _free_folder(Path("outputs") / re.sub(r"[^\w.-]+", "-", task))
+        else:
+            print("Results are not stored: install vuer-lab[eval]", file=sys.stderr)
+    asked = os.environ.get("DREAMLAKE_DASH")
+    if dash is None and asked:
+        from .dash import dash_episodes
+
+        try:
+            if out is None:
+                raise ValueError("add --out FOLDER, which keeps the address of each run")
+            dash_episodes(asked, task)
+            dash = asked
+        except ValueError as error:
+            print(f"DREAMLAKE_DASH is not used: {error}", file=sys.stderr)
+    return out, dash
+
+
+def _free_folder(first):
+    """``first``, or ``first-2`` and so on when a job evaluates a task more than once."""
+    folder, number = first, 1
+    while folder.exists():
+        number += 1
+        folder = first.with_name(f"{first.name}-{number}")
+    return folder
+
+
+@contextmanager
+def _sigterm_ends_the_run():
+    """Close the ledger on SIGTERM, which a cancelled or timed-out job gets."""
+
+    def stop(*_):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)  # closing takes a moment
+        raise SystemExit(128 + signal.SIGTERM)
+
+    before = signal.signal(signal.SIGTERM, stop)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, before)
+
+
 def evaluate_task(args):
     """Run ``evaluate``: one policy, judged and stored."""
     from .bundles import task_env, task_name
@@ -138,18 +193,23 @@ def evaluate_task(args):
             title = task_name(args.bundle, env.task_id)
             name = args.env or task_env(args.bundle, env.task_id)
             context |= {"env": name} if name else {}
-        results = run_evaluation(
-            env,
-            PolicyProcess(args.policy, inputs=dict(args.input)),
-            seeds,
-            out=args.out,
-            dash=args.dash,
-            context=context,
-            max_steps=args.max_episode_steps,
-            name=title,
-            say=_print_episode,
-        )
+        host = getattr(env, "unwrapped", env)
+        out, dash = _places(args, title or host.task_id)
+        with _sigterm_ends_the_run():
+            results = run_evaluation(
+                env,
+                PolicyProcess(args.policy, inputs=dict(args.input)),
+                seeds,
+                out=out,
+                dash=dash,
+                context=context,
+                max_steps=args.max_episode_steps,
+                name=title,
+                say=_print_episode,
+            )
     _print_total(results)
+    if out != args.out:
+        print(f"Results: {out}")
 
 
 def verify_again(args):
@@ -322,12 +382,14 @@ def main(argv=None):
     evaluate.add_argument(
         "--out",
         type=Path,
-        help="a new folder for the ledger, reward.txt and the report DreamLake shows",
+        help="a new folder for the ledger, reward.txt and the report DreamLake shows "
+        "(default on a DreamLake machine: outputs/TASK)",
     )
     evaluate.add_argument(
         "--dash",
         metavar="NAMESPACE/PROJECT",
-        help="also save every episode as a Dash run, and its address in the ledger",
+        help="also save every episode as a Dash run, and its address in the ledger "
+        "(default: $DREAMLAKE_DASH)",
     )
     evaluate.add_argument(
         "--versions", type=Path, help="a JSON object to store with every episode"
