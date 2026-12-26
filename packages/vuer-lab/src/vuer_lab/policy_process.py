@@ -43,7 +43,8 @@ class PolicyProcess:
 
     The file defines ``Policy``. It is built as ``Policy(**inputs)`` and then called
     with one observation at a time. A ``Path`` in ``inputs`` is a file: the policy
-    gets a copy and receives the path of that copy. Other inputs arrive as data.
+    gets a copy and receives the path of that copy. A ``mujoco.MjModel`` arrives as a
+    copy of the model. Other inputs arrive as data.
 
     ``load_s`` limits the time to import and build the policy, ``answer_s`` the time
     for each action. ``user`` is the numeric ID that the policy gets when the scorer
@@ -67,8 +68,7 @@ class PolicyProcess:
         if type(user) is not int or user < 1:
             raise ValueError("user must be a numeric user ID other than root's")
         self.file = Path(file)
-        self.files = {k: v for k, v in inputs.items() if isinstance(v, Path)}
-        self.inputs = {k: v for k, v in inputs.items() if k not in self.files}
+        self.inputs = inputs
         self.load_s, self.answer_s, self.user = load_s, answer_s, user
         self._folder = self._process = self._socket = self._output = None
 
@@ -91,7 +91,7 @@ class PolicyProcess:
                 self._ask(None, self.load_s)
             except PolicyError as error:  # the policy's code has not run yet
                 raise RuntimeError(self._cannot_start(error)) from error
-            self._ask({"inputs": self.inputs, "files": self._copies}, self.load_s)
+            self._ask(self._given, self.load_s)
         except BaseException:
             self.close()
             raise
@@ -113,12 +113,22 @@ class PolicyProcess:
         folder, home = self._folder, self._folder / "home"
         home.mkdir()
         _copy(self.file, folder / "policy.py")
-        self._copies = {}
-        for key, file in self.files.items():
-            copy = folder / "inputs" / key / file.name
+        self._given = {"inputs": {}, "files": {}, "models": {}}
+        for key, value in self.inputs.items():
+            kind = "models" if _is_mujoco_model(value) else "files"
+            if kind == "files" and not isinstance(value, Path):
+                self._given["inputs"][key] = value
+                continue
+            name = value.name if kind == "files" else "model.mjb"
+            copy = folder / "inputs" / key / name
             copy.parent.mkdir(parents=True)
-            _copy(file, copy)
-            self._copies[key] = str(copy)
+            if kind == "files":
+                _copy(value, copy)
+            else:
+                import mujoco
+
+                mujoco.mj_saveModel(value, str(copy), None)
+            self._given[kind][key] = str(copy)
         who, limited = {}, ""
         if self._root:
             for path in (folder, *folder.rglob("*")):
@@ -241,6 +251,11 @@ def _warn_same_user():
     )
 
 
+def _is_mujoco_model(value):
+    kind = type(value)  # looked up by name, because mujoco is optional
+    return kind.__name__ == "MjModel" and kind.__module__.startswith("mujoco")
+
+
 def _copy(source, target):
     # The scorer may read more than the policy. A link could name a file of the scorer.
     if source.is_symlink():
@@ -339,8 +354,14 @@ def _serve(link):
         sys.path.insert(0, os.getcwd())
         from policy import Policy
 
-        files = {key: Path(path) for key, path in start["files"].items()}
-        policy = Policy(**start["inputs"], **files)
+        given = start["inputs"]
+        given |= {key: Path(path) for key, path in start["files"].items()}
+        if start["models"]:
+            from mujoco import MjModel
+
+            for key, path in start["models"].items():
+                given[key] = MjModel.from_binary_path(path)
+        policy = Policy(**given)
         link.sendall(_frame({"ready": True}))
         while True:
             link.sendall(_frame({"action": policy(receive()["observation"])}))

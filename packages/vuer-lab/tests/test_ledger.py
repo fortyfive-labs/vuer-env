@@ -1,0 +1,362 @@
+"""Tasks with a score.py and a verifier.py: the ledger, the runs and the handout."""
+
+import contextlib
+import io
+import json
+import os
+import stat
+import sys
+import unittest
+import warnings
+from importlib.util import find_spec
+from unittest.mock import patch
+
+import numpy as np
+from test_open_env import ENV, OpenEnv
+from vuer_env.vector import SyncVecEnv
+
+from vuer_lab.bundles import open_env, open_task, task_env
+from vuer_lab.cli import main
+from vuer_lab.episodes import check_task, evaluate_episodes
+from vuer_lab.runs import run_test, verify_run
+from vuer_lab.tasks import Ledger
+from vuer_lab.tasks.folders import load_scoring
+
+ROOT = sys.platform == "linux" and os.geteuid() == 0
+STORED = unittest.skipUnless(find_spec("dreamlake_eval"), "install vuer-lab[eval]")
+
+SCORE = """
+class Score:
+    needs = {"cube"}
+
+    def __init__(self, scene):
+        self.start = scene.entities["cube"].height
+
+    def step(self, scene, ledger):
+        height = scene.entities["cube"].height
+        ledger.metric("height_m", height)
+        ledger.metric("rise_m", height - self.start)
+        ledger.metric("reward", height * 2)
+"""
+VERIFIER = """
+LIMIT_M = 0.5
+
+
+def verify(ledger):
+    if ledger["height_m"][0] > 0.35:
+        return "not_evaluated", "starts_high"
+    held_s = ledger.longest_s(ledger["height_m"] > LIMIT_M)
+    ledger.result("held_s", held_s)
+    return ("passed", None) if held_s >= 0.03 else ("failed", "not_held")
+"""
+LIFT = "class Policy:\n    def __call__(self, now):\n        return [0.9]\n"
+
+
+class Tasks(unittest.TestCase):
+    def setUp(self):
+        catch = warnings.catch_warnings()
+        catch.__enter__()
+        self.addCleanup(catch.__exit__, None, None, None)
+        warnings.simplefilter("ignore")
+        bundle = OpenEnv("test_one_env_runs_both_tasks")
+        bundle.setUp()
+        self.addCleanup(bundle.doCleanups)
+        self.bundle, self.root = bundle, bundle.root
+        # Starts at 0.3, and with every third seed at 0.4, which is not a fair start.
+        start = "options):\n        self.q = np.full(1, 0.4 if (seed or 0) % 3 == 2 else 0.3)"
+        text = ENV.replace("options):\n        self.q = np.zeros(1)", start)
+        (self.root / "envs/bench/env.py").write_text(text)
+        self.folder = self.root / "tasks/cube-raise"
+        (self.folder / "oracles").mkdir(parents=True)
+        (self.folder / "figures").mkdir()
+        for name in ("start", "fail"):
+            (self.folder / f"figures/{name}.png").write_bytes(b"png")
+        for name, text in {
+            "instruction.md": "Raise the cube.\n\n![Start](figures/start.png)\n",
+            "verifier.md": "It is held high.\n",
+            "score.py": SCORE,
+            "verifier.py": VERIFIER,
+            "oracles/lift.py": LIFT,
+        }.items():
+            (self.folder / name).write_text(text)
+        entry = {"kind": "task", "uses": ["tasks/cube-raise/"], "deps": {"#bench": {}}}
+        bundle.entries["cube-raise"] = entry
+        bundle.save()
+
+    def open(self, **options):
+        env = open_task(self.root, "cube-raise", **options)
+        self.addCleanup(env.close)
+        return env
+
+    def cli(self, *args, code=None):
+        out = io.StringIO()
+        ends = self.assertRaises(SystemExit) if code else contextlib.nullcontext()
+        both = contextlib.redirect_stdout(out), contextlib.redirect_stderr(out)
+        with both[0], both[1], ends as caught:
+            main(["--bundle", str(self.root), "--task", "cube-raise", *map(str, args)])
+        if code:
+            self.assertEqual(caught.exception.code, code)
+        return out.getvalue()
+
+
+class Scoring(Tasks):
+    def test_the_ledger_starts_before_the_policy_and_the_rule_runs_once_at_the_end(
+        self,
+    ):
+        env = self.open()
+        rule, calls = env.scoring.verify, []
+        env.scoring.verify = lambda ledger: calls.append(ledger.steps) or rule(ledger)
+        observation, _ = env.reset(seed=0)
+        self.assertEqual(env.scoring.ledger["height_m"].tolist(), [0.3])
+        for step in range(5):
+            self.assertEqual((env.verified, calls), (False, []))
+            observation, reward, _, over, info = env.step([0.9])
+            self.assertAlmostEqual(reward, 1.8)
+            self.assertAlmostEqual(info["reward_terms"]["reward"], 1.8)
+            self.assertEqual(set(observation["actor"]), {"qpos"})
+        self.assertTrue(over and env.verified and env.last_verified)
+        self.assertEqual((calls, env.failed), ([6], []))
+        self.assertEqual(env.scoring.ledger.results, {"held_s": 0.05})
+
+    def test_a_start_that_is_not_fair_has_no_verdict(self):
+        report = evaluate_episodes(self.open(), "oracle", [0, 1, 2])
+        self.assertEqual([r["success"] for r in report["results"]], [True, True, None])
+        self.assertEqual(report["results"][2]["reason"], "starts_high")
+        self.assertEqual(report["summary"]["success_rate"], 1.0)
+
+    def test_check(self):
+        report = check_task(self.open(), [0, 1, 2])
+        self.assertEqual(report["problems"], [])
+        rates = [a["summary"]["success_rate"] for a in report["agents"].values()]
+        self.assertEqual(
+            (list(report["agents"]), rates), (["nop", "oracle:lift"], [0, 1])
+        )
+        self.assertIn(
+            "No start is a fair one", check_task(self.open(), [2])["problems"][0]
+        )
+
+    def test_one_world_per_ledger(self):
+        def host():
+            return open_env(self.root, task="cube_raise")
+
+        batch = SyncVecEnv([host, host])
+        hosts = batch.envs
+        batch.reset(seed=0)
+        for _ in range(5):
+            batch.step(np.array([[0.9], [0.1]]))
+        self.assertEqual([h.last_verified for h in hosts], [True, False])
+        self.assertIsNot(hosts[0].scoring.ledger, hosts[1].scoring.ledger)
+        with self.assertRaisesRegex(TypeError, "one environment for each world"):
+            Ledger(0.1).metric("height_m", np.zeros(4))
+
+    def test_mistakes_of_the_author(self):
+        ledger = Ledger(0.1)
+        with self.assertRaisesRegex(ValueError, "not a finite"):
+            ledger.metric("a", float("nan"))
+        ledger.metric("a", 1)
+        ledger.next_step()
+        with self.assertRaisesRegex(ValueError, "same metrics"):
+            ledger.next_step()
+        with self.assertRaisesRegex(KeyError, "score.py wrote no 'b'"):
+            ledger["b"]
+        (self.folder / "verifier.py").write_text(
+            "def verify(ledger):\n    return True\n"
+        )
+        with self.assertRaisesRegex(ValueError, "must return a verdict"):
+            evaluate_episodes(self.open(), "nop", [0])
+        (self.folder / "verifier.py").unlink()
+        with self.assertRaisesRegex(ValueError, "has no verifier.py"):
+            self.open()
+
+    def test_the_task_names_its_env(self):
+        self.bundle.entries["other"] = {"kind": "env", "uses": ["envs/other/"]}
+        self.bundle.save()
+        self.assertEqual(task_env(self.root, "cube_raise"), "bench")
+        self.open()
+        with self.assertRaisesRegex(ValueError, "Select a env"):
+            open_env(self.root, task="cube_lift")
+
+    def test_the_env_gives_what_a_policy_is_built_from(self):
+        path = self.root / "envs/bench/env.py"
+        old = "return scene, joint_positions(scene.joint_space)"
+        new = (
+            "from dataclasses import replace\n    robot = joint_positions(scene.joint_space)\n"
+            "    return scene, replace(robot, policy_inputs=lambda env: {'goal': 0.9})"
+        )
+        path.write_text(path.read_text().replace(old, new))
+        policy = self.root / "mine.py"
+        policy.write_text(
+            "class Policy:\n    def __init__(self, goal):\n        self.goal = [goal]\n"
+            "    def __call__(self, now):\n        return self.goal\n"
+        )
+        for agent, rate in ((policy, 1.0), ("nop", 0.0)):
+            report = evaluate_episodes(self.open(), agent, [0])
+            self.assertEqual(report["summary"]["success_rate"], rate)
+
+
+@STORED
+class Runs(Tasks):
+    def test_from_the_command_line(self):
+        out = self.root / "runs/1"
+        text = self.cli("test", "oracle", "--episodes", 3, "--out", out)
+        self.assertIn("seed 0: passed  held_s=0.05\n", text)
+        self.assertIn("seed 2: not_evaluated  starts_high\n2 of 2 fair", text)
+        self.assertEqual((out / "reward.txt").read_text(), "1.0\n")
+        for path, mode in (("ledger", 0o755), ("ledger/events.jsonl", 0o644)):
+            self.assertEqual(stat.S_IMODE((out / path).stat().st_mode), mode)
+        self.assertIn(
+            "already holds a run", self.cli("test", "nop", "--out", out, code=2)
+        )
+        # Judging again needs neither the simulation nor the env.
+        (self.root / "envs/bench/env.py").write_text("raise RuntimeError")
+        before = (out / "ledger/events.jsonl").read_bytes()
+        text = self.cli("verify", out)
+        self.assertIn("seed 0: passed  held_s=0.05\n", text)
+        self.assertIn("0 verdicts differ from the run", text)
+        rule = self.folder / "verifier.py"
+        rule.write_text(rule.read_text().replace("LIMIT_M = 0.5", "LIMIT_M = 0.95"))
+        text = self.cli("verify", out)
+        self.assertIn("seed 0: failed  (was passed)  not_held", text)
+        self.assertIn("2 verdicts differ from the run", text)
+        self.assertEqual((out / "ledger/events.jsonl").read_bytes(), before)
+
+    def test_many_steps_are_stored_in_groups_and_read_back_exactly(self):
+        path = self.root / "envs/bench/env.py"
+        path.write_text(
+            path.read_text().replace("episode_steps=5", "episode_steps=250")
+        )
+        env, out = self.open(), self.root / "run"
+        run_test(env, "oracle", [0], out=out)
+        events = [json.loads(x) for x in (out / "ledger/events.jsonl").open()]
+        groups = [e for e in events if e["type"] == "metric.samples"]
+        self.assertEqual([e["step"] for e in groups], [0, 100, 200])
+        self.assertEqual(len(groups[2]["samples"]["height_m"]), 51)
+        seen = []
+        verify_run(out, lambda ledger: seen.append(ledger) or ("passed", None))
+        for name, values in env.scoring.ledger.columns.items():
+            self.assertEqual(seen[0].columns[name], values)
+
+    def test_a_policy_that_breaks(self):
+        policy = self.root / "broken.py"
+        policy.write_text(
+            "class Policy:\n    def __call__(self, now):\n"
+            "        raise ValueError('a\\x00b\\x1b[2J\\nsecond line')\n"
+        )
+        out = self.root / "run"
+        results = run_test(self.open(), policy, [0, 2], out=out)
+        # A start that is not fair does not count, whatever the policy does.
+        self.assertEqual([r["verdict"] for r in results], ["failed", "not_evaluated"])
+        self.assertRegex(results[0]["reason"], "^policy_error: .*second line$")
+        again = verify_run(out, load_scoring(self.folder).verify)
+        self.assertEqual([r["reason"] for r in again], [r["reason"] for r in results])
+        self.assertEqual((out / "reward.txt").read_text(), "0.0\n")
+
+    def test_a_simulation_that_breaks_is_not_a_score(self):
+        env, out = self.open(), self.root / "run"
+        env.scene.step = None
+        with self.assertRaises(TypeError):
+            run_test(env, "oracle", [0], out=out)
+        self.assertFalse((out / "reward.txt").exists())
+        self.assertEqual(verify_run(out, None), [])
+        with (out / "ledger/events.jsonl").open("a") as file:
+            file.write('{"cut off')
+        self.assertEqual(verify_run(out, None), [])
+        with self.assertRaisesRegex(FileNotFoundError, "Expected a policy file"):
+            run_test(self.open(), "missing.py", [0], out=self.root / "none")
+        self.assertFalse((self.root / "none").exists())
+
+    def test_a_task_that_judges_during_the_simulation(self):
+        out, file = self.root / "run", self.root / "lift.py"
+        file.write_text(LIFT)
+        with open_env(self.root, task="cube_lift") as env:
+            results = run_test(env, file, [0], out=out)
+        self.assertEqual(results[0]["verdict"], "passed")
+        with self.assertRaisesRegex(ValueError, "had no score.py"):
+            verify_run(out, None)
+
+    def test_a_policy_cannot_read_the_ledger_while_it_runs(self):
+        out = self.root / "run"
+        spy = self.root / "spy.py"
+        spy.write_text(
+            "import os, stat\n\n\nclass Policy:\n    def __call__(self, now):\n"
+            f"        mode = stat.S_IMODE(os.stat({str(out / 'ledger')!r}).st_mode)\n"
+            "        assert mode == 0o700, oct(mode)\n"
+            f"        if os.getuid() == 10001:\n            try:\n"
+            f"                open({str(out / 'ledger/events.jsonl')!r})\n"
+            "            except PermissionError:\n                return [0.9]\n"
+            "            raise AssertionError('read the ledger')\n        return [0.9]\n"
+        )
+        self.root.chmod(0o755)
+        results = run_test(self.open(), spy, [0, 1], out=out)
+        self.assertEqual([r["reason"] for r in results], [None, None])
+
+
+class Handout(Tasks):
+    def test_it_holds_the_task_and_not_the_rule(self):
+        self.bundle.entries["bench"] |= {
+            "uses": ["envs/bench/", "tasks/cube-raise/figures/", "shared.py*"],
+            "deps": {"lab/room@1#room": {}},
+        }
+        self.bundle.entries["cube-raise"]["deps"]["lab/answers@1#a"] = {}
+        self.bundle.save()
+        (self.root / "shared.py").write_text("")
+        for name, deps in (
+            ("room@1", {"lab/arm@2": {}}),
+            ("arm@2", {}),
+            ("answers@1", {}),
+        ):
+            ref = self.root / ".dreamlake/refs/lab" / name
+            ref.mkdir(parents=True)
+            entries = {"entries": {"x": {"kind": "scene", "deps": deps}}}
+            (ref / "bundle.json").write_text(json.dumps(entries))
+        out = self.root / "handout"
+        self.assertIn("has 8 files", self.cli("handout", out))
+        files = {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()}
+        self.assertEqual(
+            files,
+            {
+                "README.md",
+                "bundles.json",
+                "shared.py",
+                "envs/bench/env.py",
+                "tasks/cube-raise/instruction.md",
+                "tasks/cube-raise/figures/start.png",
+                ".dreamlake/refs/lab/room@1/bundle.json",
+                ".dreamlake/refs/lab/arm@2/bundle.json",
+            },
+        )
+        text = "".join((out / f).read_text() for f in files if not f.endswith("png"))
+        self.assertNotIn("LIMIT_M", text)
+        self.assertNotIn("oracles", text)
+
+    def test_the_agent_can_practise_with_its_own_scoring(self):
+        out, own = self.root / "handout", self.root / "own"
+        self.cli("handout", out)
+        own.mkdir()
+        (own / "score.py").write_text(SCORE)
+        (own / "verifier.py").write_text(VERIFIER.replace("0.35", "9"))
+        policy = own / "policy.py"
+        policy.write_text(LIFT)
+        with patch.object(self, "root", out):
+            self.assertIn("as scoring", self.cli("test", policy, code=2))
+            text = self.cli("test", policy, "--scoring", own, "--episodes", 3)
+            self.assertIn("3 of 3 fair starts passed", text)
+            text = self.cli("test", "oracle", "--scoring", own, code=2)
+            self.assertIn("This task has no solution", text)
+
+    def test_it_refuses_what_would_give_the_rule_away(self):
+        out = self.root / "handout"
+        instruction = self.folder / "instruction.md"
+        text = instruction.read_text()
+        for link in ("verifier.md", "../cube-lift/instruction.md"):
+            instruction.write_text(f"{text}[more]({link})\n")
+            self.assertIn("only to its pictures", self.cli("handout", out, code=2))
+            self.assertFalse(out.exists())
+        instruction.write_text(f"{text}[web](https://example.com/a)\n")
+        (self.root / "envs/bench/verifier.py").write_text("")
+        self.assertIn("tell the rule", self.cli("handout", out, code=2))
+        self.assertFalse(out.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

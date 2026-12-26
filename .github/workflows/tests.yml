@@ -29,10 +29,10 @@ jobs:
             install: -e .
             suites: tests
           - python: "3.11"
-            install: -e . -e packages/vuer-lab
+            install: -e . -e packages/vuer-lab[eval]
             suites: tests packages/vuer-lab/tests
           - python: "3.13"
-            install: -e . -e packages/vuer-lab
+            install: -e . -e packages/vuer-lab[eval]
             suites: tests packages/vuer-lab/tests
     name: Python ${{ matrix.python }}
     steps:
@@ -51,7 +51,7 @@ jobs:
         if: contains(matrix.suites, 'vuer-lab')
         run: |
           sudo chmod o+x "$HOME"
-          sudo .venv/bin/python -m pytest -q packages/vuer-lab/tests/test_{policy_process,agents}.py
+          sudo .venv/bin/python -m pytest -q packages/vuer-lab/tests/test_{policy_process,agents,ledger}.py
 
   wheels:
     name: Wheels

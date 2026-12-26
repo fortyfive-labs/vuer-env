@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from .tasks import TaskRegistry, load_task
-from .tasks.folders import VERIFIER, load_module
+from .tasks.folders import has_scoring, load_module
 
 
 def _read_bundle(root: Path):
@@ -73,7 +73,7 @@ def _folder(root, entry, file):
 def _task_folders(root, entries):
     """The task entries written as text, by task ID. ``cube-lift`` becomes ``cube_lift``."""
     return {
-        re.sub(r"[-.]", "_", name): folder
+        _task_id(name): folder
         for name, entry in entries.items()
         if entry["kind"] == "task"
         and (folder := _folder(root, entry, "instruction.md"))
@@ -90,25 +90,57 @@ def _load_env(root, index, entries, name):
     return folder / "env.py", load_module(folder / "env.py")
 
 
+def _task_id(name):
+    return re.sub(r"[-.]", "_", name)
+
+
+def task_folder(root, task: str | None = None) -> tuple[str, Path]:
+    """The ID and the folder of a task written as text."""
+    root, _, entries = _read_bundle(root)
+    folders = _task_folders(root, entries)
+    task = task and _task_id(task)
+    if task is None and len(folders) == 1:
+        task = next(iter(folders))
+    if task not in folders:
+        raise ValueError(f"Select a task from: {', '.join(folders)}")
+    return task, folders[task]
+
+
+def task_env(root, task: str) -> str | None:
+    """The env entry that a task's entry depends on, or ``None`` if it names none."""
+    _, _, entries = _read_bundle(root)
+    found = [
+        name
+        for key, entry in entries.items()
+        if entry["kind"] == "task" and _task_id(key) == _task_id(task)
+        for name in (dep.removeprefix("#") for dep in entry.get("deps", ()))
+        if entries.get(name, {}).get("kind") == "env"
+    ]
+    if len(found) > 1:
+        raise ValueError(f"Task {task!r} runs in several envs: {', '.join(found)}")
+    return found[0] if found else None
+
+
 def open_env(root, env: str | None = None, *, task: str | None = None, tasks=None):
     """Open an ``env`` entry of a bundle checkout, with its tasks ready to select.
 
     ``tasks`` maps a task ID to a folder, or to a ``(provider, verifier)`` pair.
     It adds to the task entries in the bundle and wins over one with the same
-    ID. ``task`` selects the first one. The env's folder has an ``env.py`` that
+    ID. ``task`` selects the first one, and its entry's ``deps`` name the env unless
+    you do. The env's folder has an ``env.py`` that
     defines ``make_scene()``, which returns the scene and its ``RobotIO``. An env
     that runs in several simulators names a file for each in ``backends``.
 
     This runs Python code from the bundle. Open only bundles you trust.
     """
     root, index, entries = _read_bundle(root)
-    env = _select(entries, index, "env", env)
+    env = _select(entries, index, "env", env or (task and task_env(root, task)))
     given = dict(tasks or {})
     sources = {
         key: folder
         for key, folder in _task_folders(root, entries).items()
         # Text without verifier code cannot run yet. Selecting it says so.
-        if key not in given and (key == task or (folder / VERIFIER).is_file())
+        if key not in given and (key == task or has_scoring(folder))
     } | given
     if task is None and len(sources) == 1:
         task = next(iter(sources))
@@ -134,11 +166,21 @@ def open_env(root, env: str | None = None, *, task: str | None = None, tasks=Non
         raise
 
 
-def open_task(root, task: str | None = None, *, env: str | None = None):
-    """Open a task of a bundle checkout, written as text or built by a backend."""
+def open_task(root, task: str | None = None, *, env: str | None = None, scoring=None):
+    """Open a task of a bundle checkout, written as text or built by a backend.
+
+    ``scoring`` is a folder with the ``score.py`` and ``verifier.py`` to use instead of
+    the task's own.
+    """
     _, _, entries = _read_bundle(root)
     if any(entry["kind"] == "env" for entry in entries.values()):
-        return open_env(root, env, task=task and re.sub(r"[-.]", "_", task))
+        given = {}
+        if scoring is not None:
+            task, folder = task_folder(root, task)
+            given[task] = load_task(folder, scoring=scoring)
+        return open_env(root, env, task=task and _task_id(task), tasks=given)
+    if scoring is not None:
+        raise ValueError("Only a task written as text can take another scoring")
     from .training import open_env as open_registered
 
     return open_registered(register_bundle(root, task)[0])

@@ -300,25 +300,23 @@ the same runner and workload when using it to check for regressions. [DreamLake 
 
 ## Open an environment and pick a task written as text
 
-One workbench can host many tasks. Write each task as two text files, and
-keep the robot and scene in the environment.
+One environment can host many tasks. A task is a folder with texts, pictures and a little
+code. The robot and the scene stay in the environment.
 
 ```text
 yam-tasks/
 ├── bundles.json
-├── envs/yam-workbench/env.py    # make_scene(): the robot, scene and resets
+├── envs/yam-workbench/env.py   # make_scene(): the robot, scene and resets
 └── tasks/
     ├── cube-lift/
-    │   ├── instruction.md       # what the policy is told
-    │   ├── verifier.md          # what counts as done, in words
-    │   └── tests/verifier.py    # the same checks as code
+    │   ├── instruction.md      # what the robot is told
+    │   ├── figures/            # pictures for both texts
+    │   ├── verifier.md         # when an attempt passes, in words
+    │   ├── score.py            # after every step: writes numbers to the ledger
+    │   ├── verifier.py         # once, at the end: reads the ledger, gives the verdict
+    │   └── oracles/lift.py     # optional: a policy that solves the task
     └── pick-place/...
 ```
-
-The task folder follows the layout of a [Harbor](https://www.harborframework.com/docs/tasks) task.
-To score coding agents with Harbor as well, add its `task.toml`,
-`environment/` and `tests/test.sh` to the same folder. `open_env` ignores those.
-A [solution](#check-a-task-before-you-publish-it) is optional.
 
 ```python
 from pathlib import Path
@@ -342,10 +340,16 @@ with open_env(Path("yam-tasks"), task="cube_lift") as env:
 {
   "entries": {
     "yam-workbench": { "kind": "env", "uses": ["envs/yam-workbench/"] },
-    "cube-lift": { "kind": "task", "uses": ["tasks/cube-lift/"] }
+    "cube-lift": {
+      "kind": "task",
+      "uses": ["tasks/cube-lift/"],
+      "deps": { "#yam-workbench": {} }
+    }
   }
 }
 ```
+
+The task runs in the environment that its `deps` name.
 
 **The environment** is a folder with `env.py`. It returns the scene and the
 robot, and knows no task.
@@ -356,8 +360,57 @@ def make_scene():
     return scene, joint_positions(scene.joint_space)
 ```
 
-**The verifier** reads the scene after every step, so it can check the order
-of events as well as the end state.
+A policy file is built from what `policy_inputs` gives and sees the `actor` observations:
+
+```python
+robot = joint_positions(scene.joint_space)
+robot = replace(robot, policy_inputs=lambda env: {"model": env.scene.model})
+```
+
+Here `Policy(model)` gets its own copy of a MuJoCo model. Files, numbers, texts and arrays
+work too.
+
+**`score.py`** runs inside the simulation, once at the start and then after every step. It
+writes down what happens and judges nothing.
+
+```python
+class Score:
+    needs = {"cube"}                   # entities the scene must have
+
+    def __init__(self, scene):         # the start, before the policy acts
+        self.table_z = scene.entities["cube"].position_m[2]
+
+    def step(self, scene, ledger):     # the same metrics at every step
+        cube = scene.entities["cube"]
+        ledger.metric("height_m", cube.position_m[2] - self.table_z)
+        ledger.metric("grasped", cube.grasped)
+        ledger.metric("reward", 1.0 * cube.grasped)
+```
+
+The metric called `reward` is the reward for learning. The environment returns it from
+`step()`. The policy under test does not see it.
+
+**`verifier.py`** runs once, when the episode is over. It sees the ledger and nothing else.
+
+```python
+def verify(ledger):
+    grasped, height = ledger["grasped"] > 0, ledger["height_m"]    # one value per step
+    if grasped[0]:
+        return "not_evaluated", "cube_already_held"   # not a fair start: does not count
+    held_s = ledger.longest_s(grasped & (height > 0.10))
+    ledger.result("held_s", held_s)                   # one number for the report
+    return ("passed", None) if held_s >= 1.0 else ("failed", "not_held_above_table")
+```
+
+Keep limits such as `0.10` in `verifier.py`. Then you can change the rule and judge old runs
+again, without the simulation.
+
+A ledger holds one world. To run a batch, open one environment for each world, for example
+with `SyncVecEnv`. A scene that steps many worlds at once is not supported, and
+`ledger.metric` raises an error if it gets an array.
+
+**Older tasks** have `tests/verifier.py` instead of these two files. It judges during the
+simulation, and it still works:
 
 ```python
 class Verifier:
@@ -372,12 +425,54 @@ class Verifier:
 | Need | Do |
 |---|---|
 | Use a task from another checkout | Pass `tasks={"cube_lift": "path/to/cube-lift"}`. |
-| Score with a pinned verifier | Pass `tasks={"cube_lift": load_task(folder, verifier="pinned.py")}`. |
+| Score with files from another folder | Pass `tasks={"cube_lift": load_task(folder, scoring="my-scoring")}`, or `verifier="pinned.py"` for an older task. |
 | Add training rewards or a step limit | Add `task.py` with `build(instruction)` that returns a `Task`. |
 | Run one env in several simulators | Name a file for each in the env's `backends`. |
 | Open it by ID, as in Gym | `register("yam/cube-lift", partial(open_env, root, task="cube_lift"))` from `vuer_env`. |
 
 An entry named `cube-lift` has the task ID `cube_lift`.
+
+## Test a policy on a task
+
+```sh
+pip install 'vuer-lab[eval]'
+vuer-lab --bundle . --task cube-lift test policy.py --episodes 20 --out runs/1
+```
+
+```text
+seed 0: passed  held_s=16.34  max_height_m=0.1921
+seed 1: failed  not_held_above_table  held_s=0  max_height_m=0
+...
+19 of 20 fair starts passed
+```
+
+Instead of `policy.py` you can name `nop`, `oracle` or `oracle:NAME`, see
+[below](#check-a-task-before-you-publish-it). Without `--out` nothing is stored.
+
+`runs/1` then holds `reward.txt`, the share of fair starts that passed, and `ledger/`, every
+number of every step. The ledger is a [`dreamlake-eval`](https://pypi.org/project/dreamlake-eval/)
+record. While policies run, only your user can open it. Afterwards everybody can. If the
+simulation breaks, there is no `reward.txt`, because that is not a 0.
+
+**Judge a finished run again** after you change `verifier.py`. This takes no simulation and
+changes no file. It says which verdicts differ from the run.
+
+```sh
+vuer-lab --bundle . --task cube-lift verify runs/1
+```
+
+**Let a coding agent write the policy.** `handout` makes the folder that it may see:
+
+```sh
+vuer-lab --bundle . --task cube-lift handout OUT
+```
+
+It holds the instruction, the pictures that the instruction shows, and the environment. It
+does not hold `verifier.md`, `score.py`, `verifier.py` or `oracles/`. Give the agent only this
+folder, and test its `policy.py` in a container that it never enters. Look through the folder
+first: the command cannot tell whether a text in the environment gives the rule away. To
+practise, the agent writes its own `score.py` and `verifier.py` and adds `--scoring FOLDER` to
+`test`.
 
 ## Keep a policy apart from the simulation and the verifier
 
@@ -466,7 +561,8 @@ memory, and a warning says so. Windows is not supported.
 This is what you still have to take care of:
 
 - **Files.** The policy can read every file that is open to all users. Make the folders
-  of the tests, the solutions and the score accessible to root only.
+  of the tests, the solutions and the score accessible to root only. That is the whole
+  bundle, and runs that you tested before.
 - **The command line.** It can read the arguments the scorer was started with, so keep
   seeds and secrets out of them.
 - **Network.** It can use the container's network. Start the container without one.
@@ -485,19 +581,19 @@ vuer-lab --bundle yam-tasks --task cube-lift check
 
 ```text
 nop: 0 of 10 starts passed
-oracle: 8 of 10 starts passed
+oracle:lift: 8 of 10 starts passed
 ```
 
 `check` runs two built-in agents, named as in Harbor.
 
 - **`nop`** leaves the robot where it is. It must fail. If it passes, `check` says that
   the verifier accepts doing nothing, and exits with code 1.
-- **`oracle`** runs `solution/policy.py` from the task folder, a policy file like any
-  other. A task may have no solution, or one that passes only some starts. `check` reports
-  how many passed. The verifier is never given the solution.
+- **`oracle`** runs a policy from the task's `oracles/` folder, a policy file like any other.
+  A task may have none, or one that passes only some starts. `check` reports how many
+  passed. The verifier is never given an oracle.
 
-A task can have several solutions. `oracle:fast` runs `solution/fast.py`, and `check` runs
-them all. The verdict at the end of the episode counts.
+A task can have several. `oracle:fast` runs `oracles/fast.py`, and `check` runs them all. An
+older task may keep them in `solution/`. The verdict at the end of the episode counts.
 
 To score one policy, use `play` with an agent or your own file. The result is JSON.
 
@@ -507,7 +603,7 @@ vuer-lab --bundle yam-tasks --task cube-lift play oracle:fast --episodes 20
 vuer-lab --bundle yam-tasks --task cube-lift play policy.py --input model=scene.mjb
 ```
 
-If the bundle has several environments, add `--env NAME`. For a registered environment,
+To run in another environment than the task's own, add `--env NAME`. For a registered environment,
 use `--target ID` instead of `--bundle` and `--task`.
 
 In Python, an agent goes wherever a policy file does: `evaluate_episodes(env, "nop", seeds)`.

@@ -1,6 +1,7 @@
 """The robot owns the policy's action and observation interfaces."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from typing import Any
 from dataclasses import dataclass
 
 import numpy as np
@@ -16,6 +17,9 @@ class RobotIO:
     # The "actor" group is all that a policy may see. Every other group, such as
     # "critic", stays with the host.
     observations: Mapping[str, Mapping[str, ObservationTermCfg]]
+    # policy_inputs(env) returns what a policy file's Policy is built from, such as
+    # {"model": env.scene.model}.
+    policy_inputs: Callable[[Any], Mapping[str, Any]] | None = None
 
 
 def joint_positions(space: JointSpace) -> RobotIO:

@@ -144,10 +144,11 @@ class Oracle(Agents):
     def test_one_and_two_solutions(self):
         self.solve("sometimes", SOMETIMES)
         env = self.open()
-        with self.assertRaisesRegex(
-            ValueError, "named 'policy'. Choose oracle:sometimes"
-        ):
+        self.assertEqual(self.rate(env, "oracle"), 0.5)  # the only one
+        self.solve("fast", LIFT)
+        with self.assertRaisesRegex(ValueError, "Choose oracle:fast, oracle:sometimes"):
             evaluate_episodes(env, "oracle", [0])
+        (self.root / "tasks/cube-lift/solution/fast.py").unlink()
         self.assertEqual(self.rate(env, "oracle:sometimes"), 0.5)
         self.solve("policy", LIFT)
         self.assertEqual(self.rate(env, "oracle"), 1.0)

@@ -1,6 +1,6 @@
 """Built-in agents, named as in Harbor. Use them wherever a policy file is accepted.
 
-``nop`` leaves the robot where it is. ``oracle`` runs the task's own solution.
+``nop`` leaves the robot where it is. ``oracle`` runs one of the task's own solutions.
 """
 
 from copy import copy
@@ -23,39 +23,48 @@ def is_agent(name) -> bool:
 def policy_for(env, policy) -> PolicyProcess:
     """Turn a policy file or the name of an agent into a policy to run in ``env``.
 
-    Pass a ``PolicyProcess`` to set its inputs or time limits. Reset ``env`` first:
-    ``nop`` keeps the robot where the reset put it.
+    Pass a ``PolicyProcess`` to set its inputs or time limits. What it does not name,
+    the environment gives, see ``RobotIO.policy_inputs``. Reset ``env`` first: ``nop``
+    keeps the robot where the reset put it.
     """
     if not isinstance(policy, PolicyProcess):
         policy = PolicyProcess(policy)
-    name = str(policy.file)
-    if not is_agent(name):
-        return policy
-    policy = copy(policy)
+    policy, name = copy(policy), str(policy.file)
     if name == "nop":
-        policy.file, policy.files = NOP, {}
-        policy.inputs = {"action": stay_action(env)}
-    else:
-        policy.file = solution(env, name.partition(":")[2] or "policy")
+        policy.file, policy.inputs = NOP, {"action": stay_action(env)}
+        return policy
+    if is_agent(name):
+        policy.file = solution(env, name.partition(":")[2] or None)
+    env = getattr(env, "unwrapped", env)
+    give = getattr(getattr(env, "cfg", None), "policy_inputs", None)
+    if give is not None:
+        policy.inputs = {**give(env), **policy.inputs}
     return policy
 
 
 def solutions(env) -> dict[str, Path]:
-    """The solutions of the current task by name: the Python files in its ``solution/``."""
+    """The solutions of the current task by name: the Python files in ``oracles/``.
+
+    A task without that folder can keep them in ``solution/``.
+    """
     env = getattr(env, "unwrapped", env)
-    folder = getattr(getattr(env, "task_provider", None), "folder", None)
-    if folder is None:
+    task = getattr(getattr(env, "task_provider", None), "folder", None)
+    if task is None:
         return {}
-    return {path.stem: path for path in sorted((folder / "solution").glob("*.py"))}
+    folder = task / "oracles" if (task / "oracles").is_dir() else task / "solution"
+    return {path.stem: path for path in sorted(folder.glob("*.py"))}
 
 
-def solution(env, name="policy") -> Path:
+def solution(env, name=None) -> Path:
+    """One solution by name. Without a name, the only one or the one called ``policy``."""
     found = solutions(env)
     if not found:
         raise ValueError(
             "This task has no solution, so oracle cannot run. "
-            "Add solution/policy.py to the task folder"
+            "Add a policy file to the task's oracles/ folder"
         )
+    if name is None:
+        name = next(iter(found)) if len(found) == 1 else "policy"
     if name not in found:
         names = ", ".join(f"oracle:{key}" for key in found)
         raise ValueError(f"This task has no solution named {name!r}. Choose {names}")
