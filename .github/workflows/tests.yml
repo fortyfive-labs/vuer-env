@@ -53,6 +53,26 @@ jobs:
           sudo chmod o+x "$HOME"
           sudo .venv/bin/python -m pytest -q packages/vuer-lab/tests/test_{policy_process,agents,ledger}.py
 
+  docs:
+    name: Docs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: docs-site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install -g pnpm@10.33.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:versions
+      - run: pnpm run build
+      - run: pnpm run check:llms
+
   wheels:
     name: Wheels
     runs-on: ubuntu-24.04

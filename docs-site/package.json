@@ -1,6 +1,6 @@
 {
   "name": "vuer-lab-docs",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Vuer Lab documentation: the sim and robot env API",
   "private": true,
   "type": "module",
@@ -16,7 +16,11 @@
     "build:portable": "pnpm run build && node scripts/make-portable.mjs",
     "preview": "vite preview",
     "gen:llms": "node scripts/gen-llms.mjs",
-    "check:llms": "node scripts/gen-llms.mjs --check"
+    "check:llms": "node scripts/gen-llms.mjs --check",
+    "set-version": "node scripts/versions.mjs",
+    "check:versions": "node scripts/versions.mjs && node --test scripts/versions.test.mjs",
+    "deploy": "node scripts/deploy.mjs",
+    "release": "node scripts/deploy.mjs --release"
   },
   "dependencies": {
     "@dreamlake/dockit": "0.2.38",
