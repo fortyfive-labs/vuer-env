@@ -1,0 +1,18 @@
+---
+title: "Scene definitions and USD"
+section: "USD and scene interoperability"
+order: 0
+description: "Carry scene structure from authoring into a simulator."
+---
+
+# Scene definitions and USD
+
+Start with a scene definition that names parts, frames, and attachments. Keep the engine selection and environment registration visible in the runtime configuration.
+
+1. Use the [Scene Composition API](/composition/scene-api) to define edits and state.
+2. Use the [six USD examples](/simulation/usd-six-examples) to compare scene assembly patterns.
+3. Follow the [USD-to-MuJoCo adapter](/simulation/usd-to-mujoco) for conversion and validation. Check frame transforms, joints, and collision geometry in the target engine.
+
+See the [cross-engine composition review](/simulation/composition-design) for replication and reset behavior.
+
+See [scene interoperability status](/simulation/interop-status) for tested versions, commands, and engine limits.

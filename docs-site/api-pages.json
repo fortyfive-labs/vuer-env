@@ -1,0 +1,304 @@
+{
+  "pages": [
+    {
+      "slug": "interface",
+      "title": "Interface",
+      "description": "The env interface (Env, AsyncEnv), config types and describe_env, shared by all robots.",
+      "modules": [
+        "vuer_env.interface"
+      ],
+      "order": 1
+    },
+    {
+      "slug": "spaces",
+      "title": "Spaces",
+      "description": "Space base classes for actions and observations.",
+      "modules": [
+        "vuer_env.spaces"
+      ],
+      "order": 2
+    },
+    {
+      "slug": "registry",
+      "title": "Registry",
+      "description": "Env ids, make() and the sync/async adapters: one call for every simulator backend and the robot.",
+      "modules": [
+        "vuer_env.registry",
+        "vuer_env.adapters"
+      ],
+      "order": 3
+    },
+    {
+      "slug": "sim",
+      "title": "Simulation backends",
+      "description": "MuJoCo, MuJoCo Warp, Newton and Isaac Sim envs with the same interface; the sim-s1 server backend.",
+      "modules": [
+        "vuer_env.sim",
+        "vuer_env.sim.mujoco",
+        "rigs.sim",
+        "rigs.sim.s1_mujoco",
+        "rigs.sim.tabletop"
+      ],
+      "order": 5
+    },
+    {
+      "slug": "compose",
+      "title": "Composition",
+      "description": "Compose robots and scenes from parts, welds and layers.",
+      "modules": [
+        "rigs.compose",
+        "rigs.compose.*"
+      ],
+      "order": 6
+    },
+    {
+      "slug": "record",
+      "title": "Recording",
+      "description": "Record, save and play back keyed state.",
+      "modules": [
+        "rigs.record",
+        "rigs.record.*"
+      ],
+      "order": 7
+    },
+    {
+      "slug": "controllers",
+      "title": "Controllers",
+      "description": "Controller envs over an env: ControllerEnv and the S1 servo policy (gaze point and hand poses to joint targets).",
+      "modules": [
+        "vuer_env.controller",
+        "rigs.controllers",
+        "rigs.controllers.*"
+      ],
+      "order": 8,
+      "symbols": {
+        "rigs.controllers.s1_servo": [
+          "S1ServoController",
+          "S1TrajectoryServoController"
+        ],
+        "rigs.controllers.smooth": [
+          "SmoothSetpoints",
+          "SmoothJointController",
+          "stream_move"
+        ]
+      }
+    },
+    {
+      "slug": "robots",
+      "title": "Robots",
+      "description": "Robot models, parts, welds and model sources at pinned versions; the robot envs.",
+      "modules": [
+        "rigs.robots",
+        "rigs.robots.model"
+      ],
+      "order": 10,
+      "symbols": {
+        "rigs.robots.model": [
+          "ModelSource",
+          "Part",
+          "Weld",
+          "Group",
+          "CameraMount",
+          "RobotModel",
+          "compose"
+        ]
+      }
+    },
+    {
+      "slug": "wrappers",
+      "title": "Wrappers",
+      "description": "Env wrappers, including delta joint and delta pose actions, the perturbation wrappers (noise, mount errors, odometry drift, IMU bias) and the occupancy map wrapper (OccupancyMapWrapper, VecOccupancyMap).",
+      "modules": [
+        "vuer_env.wrappers",
+        "vuer_env.perturb",
+        "vuer_env.occupancy"
+      ],
+      "order": 11
+    },
+    {
+      "slug": "timing",
+      "title": "Rates and timing",
+      "description": "FixedRate and AsyncFixedRate: a slower env over the 250 Hz base env; fixed-rate loop timing.",
+      "modules": [
+        "vuer_env.rate",
+        "vuer_env.timing"
+      ],
+      "order": 12
+    },
+    {
+      "slug": "control-client",
+      "title": "Control client",
+      "description": "Client-side control session: acquire, keep the lease, step, release.",
+      "modules": [
+        "vuer_env.control_client"
+      ],
+      "order": 14
+    },
+    {
+      "slug": "sync",
+      "title": "Sync API",
+      "description": "The blocking API: same names, arguments and return values as the async API.",
+      "modules": [
+        "vuer_env.sync"
+      ],
+      "order": 15
+    },
+    {
+      "slug": "aio",
+      "title": "Async API",
+      "description": "The async API and the remote client: await make(...), step(action, *, modes, dt), describe.",
+      "modules": [
+        "vuer_env.aio",
+        "vuer_env.client"
+      ],
+      "order": 16
+    },
+    {
+      "slug": "vector",
+      "title": "Vectorized envs",
+      "description": "VecEnv, SyncVecEnv, SubprocVecEnv and make_vec; the high-level env JointTargetEnv; OptionEnv for variable-length actions; BatchedPerturb for perturbations on batched high-level data.",
+      "modules": [
+        "vuer_env.vector",
+        "vuer_env.highlevel",
+        "vuer_env.option",
+        "vuer_env.vector_perturb"
+      ],
+      "order": 23
+    },
+    {
+      "slug": "navigation",
+      "title": "Navigation",
+      "description": "Navigation through the stack's Slam wrapper on the sim and the real robot: the SLAM session (either Slam implementation: rigs.navigation.slam.lidar, rigs.navigation.slam.dummy), the real-robot inputs, the base limits, the thin server route runner and the call op.",
+      "modules": [
+        "rigs.navigation",
+        "rigs.navigation.go_to_pose",
+        "rigs.navigation.protocol"
+      ],
+      "order": 24
+    },
+    {
+      "slug": "slam",
+      "title": "SLAM",
+      "description": "The Slam interface and its two implementations, DummySlam (a given pose and a static or scan grid) and LidarSlam (live LiDAR SLAM); the batched DummySlam for GPU training (BatchedDummySlam, VecDummySlam).",
+      "modules": [
+        "vuer_env.slam",
+        "vuer_env.slam.base",
+        "vuer_env.slam.dummy",
+        "vuer_env.slam.lidar",
+        "vuer_env.slam.vec"
+      ],
+      "order": 25
+    }
+  ],
+  "exclude": {
+    "rigs.__main__": "Server and runtime internals; not part of the env API reference.",
+    "rigs.auth": "Server and runtime internals; not part of the env API reference.",
+    "rigs.backend": "Server and runtime internals; not part of the env API reference.",
+    "rigs.env_backend": "Server and runtime internals; not part of the env API reference.",
+    "rigs.ros_backend": "Server and runtime internals; not part of the env API reference.",
+    "rigs.replay_backend": "Server and runtime internals; not part of the env API reference.",
+    "rigs.contract.__main__": "Module entry point; the command is documented on the guide page.",
+    "rigs.screenshots": "Server and runtime internals; not part of the env API reference.",
+    "rigs.sensor_preview": "Server and runtime internals; not part of the env API reference.",
+    "rigs.server": "Server and runtime internals; not part of the env API reference.",
+    "rigs.hub": "Server and runtime internals; documented on the studio-backends guide page.",
+    "rigs.sessions": "Server and runtime internals; not part of the env API reference.",
+    "rigs.viewer_snapshot": "Server and runtime internals; not part of the env API reference.",
+    "rigs.viewers": "Server and runtime internals; not part of the env API reference.",
+    "vuer_env.transport_timing": "Server and runtime internals; not part of the env API reference.",
+    "rigs": "Package root; its names are documented on the module pages.",
+    "vuer_env": "Package root; its names are documented on the module pages.",
+    "rigs.convert.__main__": "Module entry point; the command is documented on the guide page.",
+    "rigs.calibration.capture": "Calibration tooling (read-only capture script, rigs calibrate CLI, evidence images); see the camera calibration guide.",
+    "rigs.calibration.cli": "Calibration tooling (read-only capture script, rigs calibrate CLI, evidence images); see the camera calibration guide.",
+    "rigs.calibration.report": "Calibration tooling (read-only capture script, rigs calibrate CLI, evidence images); see the camera calibration guide.",
+    "vuer_env.executor": "Command execution internals. See the control modes guide.",
+    "vuer_env.sim.clocks": "Internal tick and sample scheduling for engine adapters.",
+    "rigs.sim.base": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.body_state": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.chassis_state": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.clocks": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.config": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.errors": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.export": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.highlevel": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.imu": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.isaac_env": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.lab": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.lidar": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.mujoco_env": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.mujoco_robot": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.newton_env": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.option_probe": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.robot_motion": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.scene": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.scripted": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.vec": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.vec_check": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.warp_env": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.warp_option_vec": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim.warp_vec": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.sim_backend": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.train": "Training target and plotting internals. See the training guide.",
+    "rigs.train.*": "Training target and plotting internals. See the training guide.",
+    "rigs.robots.aloha": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.robots.assets": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.robots.g1": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.robots.panda": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.robots.rizon4s": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.robots.rizon4s_claw": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.robots.rizon4s_wuji": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.robots.s1": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.robots.ur5e": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.robots.xarm7": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.safety": "Worker and route internals. See the robot control guide.",
+    "rigs.control_routes": "Worker and route internals. See the robot control guide.",
+    "rigs.astribot_s1": "S1 implementation details. See the Astribot S1 case study.",
+    "rigs.joint_catalog": "S1 implementation details. See the Astribot S1 case study.",
+    "rigs.chassis_state": "S1 implementation details. See the Astribot S1 case study.",
+    "vuer_env.protocol": "Worker, buffering, and transport internals. See the codebase guide.",
+    "vuer_env.sample_buffer": "Worker, buffering, and transport internals. See the codebase guide.",
+    "rigs.control_loop": "Worker, buffering, and transport internals. See the codebase guide.",
+    "rigs.control_worker": "Worker, buffering, and transport internals. See the codebase guide.",
+    "rigs.control_process": "Worker, buffering, and transport internals. See the codebase guide.",
+    "rigs.control_worker_boot": "Worker, buffering, and transport internals. See the codebase guide.",
+    "rigs.loop_timing": "Worker, buffering, and transport internals. See the codebase guide.",
+    "vuer_env.streaming": "Worker, buffering, and transport internals. See the codebase guide.",
+    "rigs.rigs_cli": "CLI and service internals. See the serving guide.",
+    "rigs.service": "CLI and service internals. See the serving guide.",
+    "rigs.static": "CLI and service internals. See the serving guide.",
+    "rigs.cli": "CLI and service internals. See the serving guide.",
+    "rigs.convert": "Conversion implementation. See the scene conversion guide.",
+    "rigs.convert.*": "Conversion implementation. See the scene conversion guide.",
+    "rigs.camera_intrinsics": "Sensor conversion and codec internals. See the RGB-D visualization guide.",
+    "rigs.depth_codec": "Sensor conversion and codec internals. See the RGB-D visualization guide.",
+    "rigs.calibration": "Calibration tools and solvers. See the camera calibration guide.",
+    "rigs.calibration.cameras": "Calibration tools and solvers. See the camera calibration guide.",
+    "rigs.calibration.geometry": "Calibration tools and solvers. See the camera calibration guide.",
+    "rigs.calibration.data": "Calibration tools and solvers. See the camera calibration guide.",
+    "rigs.calibration.multipose": "Calibration tools and solvers. See the camera calibration guide.",
+    "rigs.calibration.lidars": "Calibration tools and solvers. See the camera calibration guide.",
+    "rigs.navigation.calls": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.navigation.limits": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.navigation.real": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.navigation.replay": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.navigation.ros_source": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.navigation.routes": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.navigation.slam": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.navigation.slam.base": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.navigation.slam.dummy": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.navigation.slam.lidar": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.navigation.sources": "Implementation detail. The public entry points are on the reference page.",
+    "vuer_env.slam.batched": "Implementation detail. The public entry points are on the reference page.",
+    "vuer_env.slam.route": "Implementation detail. The public entry points are on the reference page.",
+    "rigs.contract": "Backend protocol and conformance internals. See the backend contract guide.",
+    "rigs.contract.conformance": "Backend protocol and conformance internals. See the backend contract guide.",
+    "rigs.rosbag": "Backend protocol and conformance internals. See the backend contract guide.",
+    "vuer_env.cartesian": "Solver and route internals. See the Cartesian options guide.",
+    "vuer_env.base_route": "Solver and route internals. See the Cartesian options guide.",
+    "rigs.cartesian": "Solver and route internals. See the Cartesian options guide.",
+    "rigs.cartesian.*": "Solver and route internals. See the Cartesian options guide.",
+    "rigs.stacks": "Runtime stack internals. See the Studio backends guide.",
+    "rigs.stack_interfaces": "Runtime stack internals. See the Studio backends guide."
+  }
+}

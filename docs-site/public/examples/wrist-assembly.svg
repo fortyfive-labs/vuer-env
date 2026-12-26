@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 510" role="img" aria-labelledby="title desc">
+<title id="title">Straight mount · the socket and wrist offset coincide</title>
+<desc id="desc">The shared frame lies at 0.530 m, on top of the tool housing. The tool and wrist origins are at 0.480 m and 0.500 m respectively.</desc>
+<style>
+svg{--bg:#fff;--text:#17263e;--secondary:#455874;--rule:#a1b3cc;--panel:#edf5ff;--blue:#0968bf;--gold:#a34c01}
+@media(prefers-color-scheme:dark){svg{--bg:#101827;--text:#eef5ff;--secondary:#b2c3dd;--rule:#536580;--panel:#172e48;--blue:#71c3ff;--gold:#ffb970}}
+text{font:500 19px "DejaVu Sans",sans-serif;fill:var(--text)}
+.note{font-size:16px;fill:var(--secondary)}
+.caption{font-size:15px;letter-spacing:1.8px;font-weight:700;fill:var(--secondary)}
+.value{font-size:28px;font-weight:700}
+.blue{fill:var(--blue)}.gold{fill:var(--gold)}
+path{fill:none;stroke-width:2}
+</style>
+<rect width="960" height="510" rx="18" fill="var(--bg)"/>
+<g text-anchor="middle">
+<text x="480" y="40" class="caption">STRAIGHT MOUNT  /  XZ SECTION</text>
+<text x="480" y="83" class="value">Joint at 0.530 m</text>
+<path stroke="var(--rule)" d="M480 94V120"/>
+<rect x="320" y="130" width="320" height="320" fill="var(--panel)" stroke="var(--blue)" stroke-width="2"/>
+<path stroke="var(--rule)" stroke-dasharray="5 5" d="M272 130.0H690 M280 290.0H480 M480 226.0H680 M480 140V440"/>
+<path stroke="var(--blue)" d="M269 130.0h22 M280 130.0V290.0 M269 290.0h22"/>
+<path stroke="var(--gold)" d="M669 130.0h22 M680 130.0V226.0 M669 226.0h22"/>
+<circle cx="480" cy="130.0" r="10" stroke="var(--blue)" stroke-width="3" fill="var(--bg)"/>
+<circle cx="480" cy="130.0" r="5" fill="var(--gold)"/>
+<circle cx="480" cy="290.0" r="7" fill="var(--blue)"/>
+<rect x="473" y="219.0" width="14" height="14" fill="var(--gold)"/>
+<text x="480" y="425" class="caption">TOOL HOUSING</text>
+<text x="480" y="486" class="note">100 mm wide · Z increases upwards</text>
+</g>
+<g text-anchor="end">
+<text x="250" y="204.0" class="value blue">+50 mm</text>
+<text x="250" y="231.0" class="note">Tool-local socket</text>
+<text x="462" y="221.0">Wrist</text>
+<text x="462" y="243.0" class="note">0.500 m</text>
+</g>
+<text x="710" y="172.0" class="value gold">+30 mm</text>
+<text x="710" y="199.0" class="note">Wrist-local offset</text>
+<text x="498" y="285.0">Tool origin</text>
+<text x="498" y="307.0" class="note">0.480 m</text>
+</svg>

@@ -1,0 +1,2 @@
+patchedDependencies:
+  '@dreamlake/dockit@0.2.38': patches/@dreamlake__dockit@0.2.38.patch

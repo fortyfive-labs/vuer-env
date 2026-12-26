@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="760" viewBox="0 0 1400 760" role="img" aria-labelledby="title desc">
+<title id="title">Astra capability development loop</title>
+<desc id="desc">Astra breaks down, executes, and evaluates tasks, recording successes and failures in an infinite replay buffer. Failed cases improve scripted skills, learned skills, and tools. Retrieve or create simulation environments and tasks on demand. Scripted skills supply Astra-generated expert demonstrations for learning. A single dot and arrow exits the skill library into Retry / deploy, then loops back to Astra.</desc>
+<defs>
+  <marker id="arrow" markerWidth="16" markerHeight="16" refX="13" refY="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M2 2 L13 8 L2 14" fill="none" class="connector" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"/></marker>
+  <style>
+    /* Embedded SVG follows DreamLake's resolved color scheme. */
+    text {font-family: Inter, 'Helvetica Neue', Arial, sans-serif; fill:#171717}
+    .title {font-size:24px; font-weight:650; letter-spacing:-.4px}
+    .heading {font-size:17px; font-weight:650}
+    .body {font-size:14px; fill:#353535}
+    .label {font-size:12px; font-weight:600; fill:#353535}
+    .node {stroke:none !important}
+    .library-backdrop {fill:#f5f5f5; stroke:none}
+    .database {fill:#d4d4d4}
+    .database-top {fill:#bcbcbc}
+    .task {fill:#dedede}
+    .library {fill:#dfd4f5}
+    .skill {fill:#cee8d8}
+    .tool {fill:#f4dcb0}
+    .edge {fill:none; stroke:#4f4f4f; stroke-width:2.08; stroke-linecap:round; stroke-linejoin:round; marker-end:url(#arrow)}
+    .connector {stroke:#4f4f4f}
+    .junction {fill:#4f4f4f}
+    .divider {stroke:#d4d4d4}
+    @media (prefers-color-scheme: dark) {
+      text {fill:#ffffff}
+      .body, .label {fill:#f5f5f5}
+      .task {fill:#515151}
+      .library {fill:#65507e}
+      .skill {fill:#356b50}
+      .library-backdrop {fill:#363636}
+      .database {fill:#646464}
+      .database-top {fill:#858585}
+      .tool {fill:#78582b}
+      .edge, .connector {stroke:#dedede}
+      .junction {fill:#dedede}
+      .divider {stroke:#606060}
+    }
+  </style>
+</defs>
+<!-- Transparent canvas inherits the surrounding DreamLake surface. -->
+<text x="24" y="42" class="title">Learn from every attempt</text>
+<text x="24" y="66" class="body">Record outcomes, improve failed cases, and return capabilities to Astra.</text>
+<!-- Rows sit 32px inside the left edge and below the title; only right and bottom overhang by 12px. -->
+<rect x="568" y="112" width="484" height="490" rx="18" class="library-backdrop"/>
+<text x="600" y="152" class="heading">Extend the skill library</text>
+<g transform="translate(0 40)">
+<!-- Astra, replay buffer, learning blocks, and retry share the local y=367 baseline. -->
+<path class="edge" d="M256 367 H366"/>
+<path class="edge" d="M478 367 H600"/>
+<text x="530" y="347" text-anchor="middle" class="label">Failed cases</text>
+<path class="edge" d="M780 367 H840"/>
+<!-- Scripted skills also supply the expert demonstration. -->
+<path class="edge" d="M860 213 H918 Q930 213 930 225 V320"/>
+<!-- One output belongs to the whole library, not the individual rows. -->
+<path class="edge" d="M1052 367 H1120"/>
+<circle cx="1052" cy="367" r="4.5" class="junction"/>
+<path class="edge" d="M1244 407 V630 Q1244 642 1232 642 H152 Q140 642 140 630 V437"/>
+<text x="164" y="508" class="label">Repeat with</text>
+<text x="164" y="526" class="label">improved capabilities</text>
+<!-- Astra: decomposition, execution, evaluation. -->
+<rect x="24" y="297" width="232" height="140" rx="12" class="node task"/>
+<text x="56" y="323" class="heading">Ask Astra to try</text>
+<text x="56" y="361" class="body">1. Break down the task</text>
+<text x="56" y="386" class="body">2. Execute and evaluate</text>
+<text x="56" y="415" class="label">Relax physics if needed.</text>
+<!-- Compact narrow database, labels below. -->
+<g role="group" aria-label="Infinite replay buffer: record successes and failures">
+  <rect x="366" y="323" width="112" height="88" class="database"/>
+  <ellipse cx="422" cy="411" rx="56" ry="16" class="database"/>
+  <ellipse cx="422" cy="323" rx="56" ry="16" class="database-top"/>
+  <text x="422" y="455" text-anchor="middle" class="heading">Infinite replay buffer</text>
+  <text x="422" y="480" text-anchor="middle" class="body">Successes + failures</text>
+</g>
+<!-- Number column x=616; title text and descriptions share x=636. -->
+<g role="group" aria-label="Extend the skill library">
+  <rect x="600" y="166" width="260" height="94" rx="12" class="node library"/>
+  <text y="200" class="heading"><tspan x="616">1.</tspan><tspan x="636">Improve Scripted Skills</tspan></text>
+  <text x="636" y="228" class="body">Reusable action sequences</text>
+  <g role="group" aria-label="Learning skills">
+    <text y="296" class="heading"><tspan x="616">2.</tspan><tspan x="636">Learning skills</tspan></text>
+    <rect x="600" y="320" width="180" height="94" rx="12" class="node skill"/>
+    <text x="690" y="373" text-anchor="middle" class="heading">Sim Env / Task</text>
+    <text x="690" y="438" text-anchor="middle" class="body">Retrieve or create</text>
+    <text x="690" y="458" text-anchor="middle" class="body">on demand</text>
+    <rect x="840" y="320" width="180" height="94" rx="12" class="node skill"/>
+    <text x="930" y="360" text-anchor="middle" class="body">Astra-generated</text>
+    <text x="930" y="382" text-anchor="middle" class="body">expert demo</text>
+    <text x="930" y="442" text-anchor="middle" class="body">Train and evaluate</text>
+  </g>
+  <rect x="600" y="480" width="260" height="94" rx="12" class="node tool"/>
+  <text y="514" class="heading"><tspan x="616">3.</tspan><tspan x="636">Tools (glue)</tspan></text>
+  <text x="636" y="538" class="body">Implement better Python glue</text>
+  <text x="636" y="558" class="body">+ safety checks.</text>
+</g>
+<!-- Retry or deploy the improved capabilities under intended physics. -->
+<rect x="1120" y="327" width="248" height="80" rx="12" class="node task"/>
+<text x="1152" y="356" class="heading">Retry / deploy</text>
+<text x="1152" y="388" class="body">Under intended physics</text>
+<path d="M24 674 H1376" class="divider"/>
+<text x="24" y="702" class="body">Every attempt is recorded. Failed cases guide capability development; intended-physics tests verify progress.</text>
+</g>
+</svg>

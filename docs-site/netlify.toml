@@ -1,0 +1,21 @@
+# Netlify: set the site's base directory to docs-site. Target domain:
+# https://vuer-lab.dreamlake.ai (custom domain on the Netlify site).
+[build]
+command = "pnpm run build"
+publish = "dist/client"
+[build.environment]
+NODE_VERSION = "22"
+PNPM_VERSION = "10.33.0"
+COREPACK_INTEGRITY_KEYS = "0"
+
+[context.deploy-preview]
+
+[context.branch-deploy]
+[[headers]]
+for = "/llms*.txt"
+[headers.values]
+Access-Control-Allow-Origin = "*"
+[[headers]]
+for = "/*.md"
+[headers.values]
+Content-Type = "text/markdown; charset=utf-8"
