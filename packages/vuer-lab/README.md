@@ -20,16 +20,19 @@ Use the same signal name across runs, even when the simulator lists the joints i
 
 ```python
 import numpy as np
-from vuer_lab.signals import joint_signals, read_signals
+from vuer_lab.signals import joint_signals, read_signals, recording_signals
 
 hand = "robots.rizon.hand"
-signals = joint_signals(hand, "q", ["right_1", "left_1"], role="measured", unit="rad")
+measured = joint_signals(hand, "q", ["right_1", "left_1"], role="measured", unit="rad")
 columns = {"q": np.array([[0.1, 0.4], [0.2, 0.5]])}
+signals = recording_signals(columns, measured)
 left = read_signals(columns, signals, hand + ".joints.left_1")
 print(left[hand + ".joints.left_1.position.measured"][:, 0])  # [0.4 0.5]
 ```
 
 `read_signals` returns views with shape `[samples, components]`. A prefix ends at a dot boundary, so `left_1` never selects `left_10`. Use `role="target"` for a joint setpoint. See [Name signals in a recording](https://vuer-lab.dreamlake.ai/composition/robots-and-policies#name-signals-in-a-recording) for link poses, units and a save and load example.
+
+For a new recording, pass each group of bindings separately to `recording_signals(columns, measured, targets)`. It checks the actual array widths and rejects missing or duplicate components. Use `read_signals` directly for a partial mapping from an older run. You can also run `python -m vuer_lab.check_signals --help` to check a saved manifest or export a name map for a numeric MCAP.
 
 ## Train a policy with PPO
 
