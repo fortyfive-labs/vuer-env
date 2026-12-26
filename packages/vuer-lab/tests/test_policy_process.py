@@ -1,6 +1,7 @@
 """Run policies in their own process: what crosses, how they fail and what they leave."""
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -383,6 +384,19 @@ class Policy:
 
 @unittest.skipUnless(ROOT, "needs root on Linux")
 class AsRoot(Files):
+    @unittest.skipUnless(shutil.which("unshare"), "needs unshare")
+    def test_it_ends_a_user_without_programs_as_the_first_process(self):
+        # As in a container, where the signal for everybody then reaches nobody.
+        code = "from vuer_lab.policy_process import _end_all; import os; assert os.getpid() == 1; _end_all(10001)"
+        run = subprocess.run(
+            ["unshare", "--pid", "--fork", "--mount-proc", sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+        )
+        if "unshare:" in run.stderr:
+            self.skipTest(run.stderr.strip())
+        self.assertEqual(run.returncode, 0, run.stderr)
+
     def test_no_cheating_attempt_works_and_nothing_keeps_running(self):
         secret, logs, scene = (self.folder / n for n in ("tests", "logs", "scene"))
         self.folder.chmod(0o755)
