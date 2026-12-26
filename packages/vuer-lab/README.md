@@ -463,7 +463,8 @@ seed 1: failed  not_held_above_table  held_s=0  max_height_m=0
 ```
 
 Instead of `policy.py` you can name `nop`, `oracle` or `oracle:NAME`, see
-[below](#check-a-task-before-you-publish-it). Without `--out` nothing is stored.
+[below](#check-a-task-before-you-publish-it). Without `--out` nothing is stored,
+except on a DreamLake machine.
 
 `runs/1` then holds:
 
@@ -473,7 +474,8 @@ Instead of `policy.py` you can name `nop`, `oracle` or `oracle:NAME`, see
 
 The ledger is a [`dreamlake-eval`](https://pypi.org/project/dreamlake-eval/) record. While
 policies run, only your user can open it. Afterwards everybody can. If the simulation
-breaks, there is no `reward.txt`, because that is not a 0.
+breaks or the run is cancelled, there is no `reward.txt`, because that is not a 0. After a hard
+kill (`SIGKILL`) the finished episodes are still in the report, but `reward.txt` says 0.
 
 **Show it in DreamLake, from your own computer.** This makes the private Source if there is
 none. It needs the `dl` command and a login.
@@ -492,14 +494,18 @@ Every episode becomes one Dash run, and the ledger keeps its address. Evaluation
 **Open in Dash** for that start. If Dash cannot be reached, the score still counts and the
 command says which part is missing.
 
-**In CI,** give `runs/1` to the existing evidence step. Nothing else is needed:
+**In a GitHub job on a DreamLake machine** nothing has to be uploaded. The machine finds the
+folder after the job, also when the job failed or was stopped:
 
 ```yaml
-- uses: dreamlake-ai/cicd-evidence@v1
-  if: always()
-  with:
-    path: runs/1
+- run: dl login --github my-team
+- run: vuer-lab --bundle . --task cube-lift evaluate oracle
 ```
+
+There, `--out` defaults to `outputs/cube-lift`, and `--dash` to `$DREAMLAKE_DASH`, which the
+login sets if it may write to exactly one Dash project. Your own options win. Each Dash run
+also stores its origin as parameters: the DreamLake run, the repository, the commit and the
+GitHub run.
 
 **Judge a finished run again** after you change `verifier.py`. This takes no simulation and
 changes no file. It says which verdicts differ from the run.

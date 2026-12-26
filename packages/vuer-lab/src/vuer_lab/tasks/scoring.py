@@ -58,15 +58,7 @@ class Ledger:
         """Store the steps that are not stored yet."""
         if self._trial is not None and self.columns and self.steps > self._saved:
             samples = {name: all_[self._saved :] for name, all_ in self.columns.items()}
-            if hasattr(self._trial, "samples"):
-                self._trial.samples(samples, step=self._saved)
-            else:  # dreamlake-eval 0.1 writes the same event, but has no public call
-                self._trial._save(
-                    "metric.samples",
-                    self._trial._copy(running=True),
-                    step=self._saved,
-                    samples=samples,
-                )
+            self._trial.samples(samples, step=self._saved)
         self._saved = self.steps
 
     def __getitem__(self, name):
