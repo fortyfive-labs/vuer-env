@@ -64,6 +64,8 @@ class ManagerBasedRLEnvCfg:
     terminations: Mapping[str, TerminationTermCfg] = field(default_factory=dict)
     reset_events: Mapping[str, ManagerTermCfg] = field(default_factory=dict)
     commands: Mapping[str, ManagerTermCfg] = field(default_factory=dict)
+    # policy_inputs(env) returns what a policy file's Policy is built from.
+    policy_inputs: Callable[..., Mapping[str, Any]] | None = None
     # Reported as info["success"]. Without it, evaluation counts success as unknown.
     success: ManagerTermCfg | None = None
 

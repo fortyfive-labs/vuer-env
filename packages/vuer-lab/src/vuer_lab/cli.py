@@ -53,36 +53,128 @@ def _runs_apart(policy):
     return is_agent(policy) or policy.suffix == ".py"
 
 
+def _open(args, scoring=None):
+    if args.bundle and args.target:
+        raise ValueError("Use --bundle or --target, not both")
+    if args.bundle:
+        from .bundles import open_task
+
+        return open_task(args.bundle, args.task, env=args.env, scoring=scoring)
+    if not args.target:
+        raise ValueError("Choose a task with --bundle and --task, or with --target")
+    if scoring:
+        raise ValueError("--scoring needs --bundle")
+    from .training import open_env
+
+    return open_env(args.target)
+
+
+def _starts(args, default):
+    if args.seeds is not None and (args.episodes is not None or args.seed is not None):
+        raise ValueError("--seeds replaces --episodes and --seed")
+    first = args.seed or 0
+    return args.seeds or range(first, first + (args.episodes or default))
+
+
+def _limit(args, env):
+    """The step limit the user chose, or else the environment's own."""
+    cfg = getattr(getattr(env, "unwrapped", env), "cfg", None)
+    own = getattr(getattr(cfg, "scene", None), "episode_steps", None)
+    return args.max_episode_steps or own or DEFAULT_EPISODE_STEPS
+
+
 def run_apart(args):
     """Run ``check``, or ``play`` with a policy file or a built-in agent."""
     from .episodes import check_task, evaluate_episodes
     from .policy_process import PolicyProcess
 
-    if args.seeds is not None and (args.episodes is not None or args.seed is not None):
-        raise ValueError("--seeds replaces --episodes and --seed")
-    if args.bundle and args.target:
-        raise ValueError("Use --bundle or --target, not both")
-    first = args.seed or 0
-    seeds = args.seeds or range(first, first + (args.episodes or 10))
-    limits = {"max_steps": args.max_episode_steps or DEFAULT_EPISODE_STEPS}
-    if args.bundle:
-        from .bundles import open_task
-
-        env = open_task(args.bundle, args.task, env=args.env)
-    elif args.target:
-        from .training import open_env
-
-        env = open_env(args.target)
-    else:
-        raise ValueError("Choose a task with --bundle and --task, or with --target")
-    inputs = dict(args.input)
-    with env:
+    seeds, inputs = _starts(args, 10), dict(args.input)
+    if args.command == "play" and args.steps is not None:
+        raise ValueError("--steps applies to checkpoints only")
+    with _open(args) as env:
+        limits = {"max_steps": _limit(args, env)}
         if args.command == "check":
             return check_task(env, seeds, inputs=inputs, **limits)
-        if args.steps is not None:
-            raise ValueError("--steps applies to checkpoints only")
         policy = PolicyProcess(args.checkpoint, inputs=inputs)
         return evaluate_episodes(env, policy, seeds, **limits)
+
+
+def _print_episode(result):
+    numbers = "  ".join(f"{k}={v:.4g}" for k, v in result["results"].items())
+    before = result.get("before", result["verdict"])
+    changed = f"  (was {before})" if before != result["verdict"] else ""
+    parts = (
+        f"seed {result['seed']}: {result['verdict']}{changed}",
+        result["reason"],
+        numbers,
+    )
+    print("  ".join(filter(None, parts)), flush=True)
+
+
+def _print_total(results):
+    verdicts = [result["verdict"] for result in results]
+    unfair = verdicts.count("not_evaluated")
+    print(f"{verdicts.count('passed')} of {len(verdicts) - unfair} fair starts passed")
+    if unfair:
+        print(f"{unfair} starts were not fair and do not count")
+
+
+def test_task(args):
+    """Run ``test``: one policy, judged and stored."""
+    from .bundles import task_env
+    from .policy_process import PolicyProcess
+    from .runs import run_test
+
+    seeds = _starts(args, 20)
+    if not _runs_apart(args.policy):
+        raise ValueError("test takes a .py policy file, nop, oracle or oracle:NAME")
+    context = read_object(args.versions) if args.versions else {}
+    with _open(args, args.scoring) as env:
+        if args.bundle:
+            name = args.env or task_env(args.bundle, env.task_id)
+            context |= {"env": name} if name else {}
+        results = run_test(
+            env,
+            PolicyProcess(args.policy, inputs=dict(args.input)),
+            seeds,
+            out=args.out,
+            context=context,
+            max_steps=args.max_episode_steps,
+            say=_print_episode,
+        )
+    _print_total(results)
+
+
+def verify_again(args):
+    """Run ``verify``: judge a finished run from its ledger, without the simulation."""
+    from .bundles import task_folder
+    from .runs import verify_run
+    from .tasks.folders import load_scoring
+
+    if not args.bundle:
+        raise ValueError("Choose a task with --bundle and --task")
+    task, folder = task_folder(args.bundle, args.task)
+    results = verify_run(args.run, load_scoring(args.scoring or folder).verify, task)
+    for result in results:
+        _print_episode(result)
+    _print_total(results)
+    changed = sum(result["verdict"] != result["before"] for result in results)
+    print(f"{changed} verdicts differ from the run")
+
+
+def hand_out(args):
+    """Run ``handout``: the folder of a task that a coding agent may see."""
+    from .handout import make_handout
+
+    if not args.bundle:
+        raise ValueError("Choose a task with --bundle and --task")
+    files = make_handout(args.bundle, args.task, args.out, env=args.env)
+    print(
+        f"{args.out} has {len(files)} files. Look through them before you hand them out:"
+    )
+    for file in files:
+        if not file.startswith(".dreamlake"):
+            print(f"  {file}")
 
 
 def print_check(report):
@@ -161,7 +253,9 @@ def main(argv=None):
     )
     episodes = argparse.ArgumentParser(add_help=False)
     episodes.add_argument("--target", help="a registered environment ID or a URL")
-    episodes.add_argument("--env", help="the bundle's environment, if it has several")
+    episodes.add_argument(
+        "--env", help="the bundle's environment, if not the task's own"
+    )
     episodes.add_argument("--seed", type=int, help="first reset seed (default: 0)")
     episodes.add_argument(
         "--episodes", type=positive, help="run N complete episodes on seeds from --seed"
@@ -174,7 +268,6 @@ def main(argv=None):
         type=positive,
         help=f"step cap per episode (default: {DEFAULT_EPISODE_STEPS})",
     )
-    episodes.add_argument("--output", type=Path, help="also write the JSON report here")
     episodes.add_argument(
         "--input",
         type=_input,
@@ -197,10 +290,41 @@ def main(argv=None):
     play.add_argument(
         "--steps", type=int, help="fixed step budget across episodes (default: 1000)"
     )
-    commands.add_parser(
+    play.add_argument("--output", type=Path, help="also write the JSON report here")
+    check = commands.add_parser(
         "check",
         parents=[episodes],
         help="check that doing nothing fails a task, and run its solutions",
+    )
+    check.add_argument("--output", type=Path, help="also write the JSON report here")
+    test = commands.add_parser(
+        "test", parents=[episodes], help="test a policy on a task and keep the ledger"
+    )
+    test.add_argument(
+        "policy", type=Path, help="a .py policy file, nop, oracle or oracle:NAME"
+    )
+    test.add_argument(
+        "--out", type=Path, help="a new folder for the ledger and reward.txt"
+    )
+    test.add_argument(
+        "--versions", type=Path, help="a JSON object to store with every episode"
+    )
+    verify = commands.add_parser(
+        "verify", help="judge a finished run again, without the simulation"
+    )
+    verify.add_argument("run", type=Path, help="the --out folder of vuer-lab test")
+    for command in (test, verify):
+        command.add_argument(
+            "--scoring",
+            type=Path,
+            help="a folder with the score.py and verifier.py to use instead of the task's",
+        )
+    handout = commands.add_parser(
+        "handout", help="make the folder of a task that a coding agent may see"
+    )
+    handout.add_argument("out", type=Path, help="a new folder")
+    handout.add_argument(
+        "--env", help="the bundle's environment, if not the task's own"
     )
     commands.add_parser("envs", help="list installed local environments")
     serve = commands.add_parser(
@@ -223,6 +347,10 @@ def main(argv=None):
         target, bundle_ref = None, ""
         if args.task and not args.bundle:
             raise ValueError("--task requires --bundle")
+        own = {"test": test_task, "verify": verify_again, "handout": hand_out}
+        if args.command in own:
+            own[args.command](args)
+            return
         if args.command == "check" or (
             args.command == "play" and _runs_apart(args.checkpoint)
         ):

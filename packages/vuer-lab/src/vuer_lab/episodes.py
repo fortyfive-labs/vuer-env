@@ -18,6 +18,7 @@ from .training import load_policy, open_env
 # The Env API has no success field. A task reports its verdict as a boolean under
 # this key in the info of the step that ends the episode.
 SUCCESS_KEY = "success"
+SUCCESS = {"passed": True, "failed": False}  # any other verdict counts as unknown
 
 
 def episode_success(info: Mapping) -> bool | None:
@@ -84,7 +85,18 @@ def run_seed(env, act: Callable, seed: int, max_steps: int) -> dict:
         "step_capped": not ended and error is None,
         "success": _verdict(env, info) if ended else None,
     }
-    return result if error is None else result | {"success": False, "error": error}
+    if error is not None:
+        result |= {"success": False, "error": error}
+    if scoring := getattr(getattr(env, "unwrapped", env), "scoring", None):
+        # Whatever ended the episode, it is over now, and the ledger tells the rest.
+        verdict, reason = scoring.judge(error)
+        result["success"] = SUCCESS.get(verdict)
+        result |= {
+            "verdict": verdict,
+            "reason": reason,
+            "results": scoring.ledger.results,
+        }
+    return result
 
 
 def summarize(results: Sequence[dict]) -> dict:
@@ -116,7 +128,8 @@ def evaluate_episodes(
     """Run ``act(observation)`` for one episode per seed and report every episode.
 
     Pass a policy file, ``"nop"``, ``"oracle"`` or a ``PolicyProcess`` as ``act`` to
-    keep the policy apart from the environment. It then sees only the ``actor`` (or ``policy``) group of the observation.
+    keep the policy apart from the environment. It then sees only the ``actor`` (or
+    ``policy``) group of the observation.
     """
     seeds = check_seeds("seeds", seeds)
     if not seeds:
@@ -146,7 +159,12 @@ def check_task(
     """
     nop = evaluate_episodes(env, "nop", seeds, max_steps=max_steps)
     passed = [item["seed"] for item in nop["results"] if item["success"]]
-    unknown = [item["seed"] for item in nop["results"] if item["success"] is None]
+    unfair = [i for i in nop["results"] if i.get("verdict") == "not_evaluated"]
+    unknown = [
+        item["seed"]
+        for item in nop["results"]
+        if item["step_capped"] or (item["success"] is None and item not in unfair)
+    ]
     broken = [item for item in nop["results"] if "error" in item]
     problems = []
     if passed:
@@ -155,6 +173,8 @@ def check_task(
         )
     if unknown:
         problems.append(f"The task gave no verdict for nop on seeds {unknown}")
+    if len(unfair) == len(nop["results"]):
+        problems.append(f"No start is a fair one: {unfair[0]['reason']}")
     if broken:
         problems.append(f"nop could not run: {broken[0]['error']}")
     agents = {"nop": nop}

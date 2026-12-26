@@ -15,6 +15,7 @@ from ..envs import (
     TerminationTermCfg,
 )
 from ..robots import RobotIO
+from .scoring import REWARD, Scoring
 
 
 @dataclass(frozen=True)
@@ -45,7 +46,7 @@ class Task:
 class TaskProvider:
     requires: frozenset[str]
     factory: Callable[[], Task]
-    # The task's folder, when it has one. Its solution/ is for the oracle agent only.
+    # The task's folder, when it has one. Its oracles/ are for the oracle agent only.
     folder: Path | None = None
 
     def __post_init__(self):
@@ -119,6 +120,10 @@ class TaskHost(ManagerBasedRLEnv):
     ``verified`` is the verdict of the current episode. ``last_verified`` is the
     verdict after the latest step. A reset keeps it, so host code can still read
     the result of an episode that a vector environment has already reset.
+
+    A task with a ``score.py`` has a verdict only when the episode is over. Before
+    that ``verified`` is false and ``last_verified`` is ``None``, which it also is
+    when the start was not a fair one.
     """
 
     def __init__(self, registry, config, *, scene, robot: RobotIO, verifiers):
@@ -127,6 +132,7 @@ class TaskHost(ManagerBasedRLEnv):
             action_space=robot.action_space,
             actions=robot.actions,
             observations=robot.observations,
+            policy_inputs=robot.policy_inputs,
         )
         super().__init__(cfg, lambda _: scene)
         self._registry = registry
@@ -184,6 +190,24 @@ class TaskHost(ManagerBasedRLEnv):
         return self._provider
 
     @property
+    def scoring(self) -> Scoring | None:
+        """The ledger and the outcome, for a task with a ``score.py``."""
+        return self._verifier if isinstance(self._verifier, Scoring) else None
+
+    def _add_scoring(self, result):
+        """Hand the ledger's reward to the learner, and judge once at the end."""
+        observation, reward, terminated, truncated, info = result
+        self.last_verified = None
+        if terminated or truncated:
+            verdict, _ = self.scoring.judge()
+            self.verified = verdict == "passed"
+            if verdict != "not_evaluated":
+                self.last_verified = self.verified
+        bonus = self.scoring.reward
+        info["reward_terms"][REWARD] = info["reward_terms"].get(REWARD, 0.0) + bonus
+        return observation, reward + bonus, terminated, truncated, info
+
+    @property
     def failed(self) -> list[str]:
         """The checks not met now, when the verifier defines ``failed(scene)``."""
         failed = getattr(self._verifier, "failed", None)
@@ -211,6 +235,8 @@ class TaskHost(ManagerBasedRLEnv):
             raise
         try:
             self.verified = bool(self._verifier.check(self.scene))
+            if self.scoring:
+                return self._add_scoring(result)
         except Exception:
             self._needs_reset = True
             self.verified, self.last_verified = False, None
