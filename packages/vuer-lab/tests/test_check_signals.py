@@ -136,3 +136,25 @@ def test_export_only_selected_topics(tmp_path, monkeypatch):
     monkeypatch.setattr(check_signals, "_mcap_widths", lambda _: {Q: 1})
     with pytest.raises(SystemExit):
         check_signals.main(args[:3])
+
+
+def test_standalone_explains_a_missing_map(tmp_path, capsys):
+    path = tmp_path / "old.json"
+    path.write_text(json.dumps({"columns": {Q: {"size": 2}}}))
+    with pytest.raises(SystemExit):
+        check_signals.main([str(path)])
+    assert "Missing metadata.signals" in capsys.readouterr().err
+
+
+def test_indexed_mcap_checks_literal_topics(tmp_path):
+    writer = pytest.importorskip("mcap.writer")
+    path = tmp_path / "angles.mcap"
+    with path.open("wb") as stream:
+        out = writer.Writer(stream)
+        out.start()
+        channel = out.register_channel(topic=Q, message_encoding="json", schema_id=0)
+        meta = {"format": "vuer_lab.numeric/1", "tracks": {Q: {"width": 2}}}
+        out.add_metadata("episode_metadata", {"json": json.dumps(meta)})
+        out.add_message(channel, log_time=1, publish_time=1, data=b"[0.32, 0.24]")
+        out.finish()
+    assert check_signals._mcap_widths(path) == {Q: 2}

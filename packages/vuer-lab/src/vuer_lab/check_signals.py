@@ -158,7 +158,7 @@ def main(argv=None):
     try:
         manifest = _load(args.manifest)
         widths = {k: v["size"] for k, v in manifest["columns"].items()}
-        signals = manifest["metadata"]["signals"]
+        signals = manifest.get("metadata", {}).get("signals")
         validate_signals(signals, widths)
         if args.mcap:
             widths = _mcap_widths(args.mcap)
