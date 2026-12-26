@@ -298,6 +298,87 @@ step using the fixed held-out reset seeds. Publish the checkpoint, per-seed
 evaluation results, and timing alongside the Dash runs. Measure throughput on
 the same runner and workload when using it to check for regressions. [DreamLake CI/CT](https://docs.dreamlake.ai/lakeshore/cict)
 
+## Open an environment and pick a task written as text
+
+One workbench can host many tasks. Write each task as two text files, and
+keep the robot and scene in the environment.
+
+```text
+yam-tasks/
+├── bundles.json
+├── envs/yam-workbench/env.py    # make_scene(): the robot, scene and resets
+└── tasks/
+    ├── cube-lift/
+    │   ├── instruction.md       # what the policy is told
+    │   ├── verifier.md          # what counts as done, in words
+    │   └── tests/verifier.py    # the same checks as code
+    └── pick-place/...
+```
+
+The task folder follows the layout of a [Harbor](https://www.harborframework.com/docs/tasks) task.
+To score coding agents with Harbor as well, add its `task.toml`,
+`environment/`, `tests/test.sh` and `solution/` to the same folder.
+`open_env` ignores those.
+
+```python
+from pathlib import Path
+
+from vuer_lab.bundles import open_env
+
+with open_env(Path("yam-tasks"), task="cube_lift") as env:
+    observation, info = env.reset(seed=0)
+    print(env.commands["instruction"])
+    ...
+    env.end_episode()
+    env.select_task({"task": "pick_place"})
+    env.reset(seed=0)
+```
+
+`open_env` runs Python code from the bundle. Open only bundles you trust.
+
+`bundles.json` needs one short entry for each folder:
+
+```json
+{
+  "entries": {
+    "yam-workbench": { "kind": "env", "uses": ["envs/yam-workbench/"] },
+    "cube-lift": { "kind": "task", "uses": ["tasks/cube-lift/"] }
+  }
+}
+```
+
+**The environment** is a folder with `env.py`. It returns the scene and the
+robot, and knows no task.
+
+```python
+def make_scene():
+    scene = YamScene(ROOT)
+    return scene, joint_positions(scene.joint_space)
+```
+
+**The verifier** reads the scene after every step, so it can check the order
+of events as well as the end state.
+
+```python
+class Verifier:
+    requires = {"cube"}         # entities the scene must have
+
+    def validate(self, scene): ...   # can this scene be checked?
+    def reset(self, scene): ...      # check and remember the start
+    def check(self, scene): ...      # return True once the task is done
+    def failed(self, scene): ...     # optional: names of the checks not met, for env.failed
+```
+
+| Need | Do |
+|---|---|
+| Use a task from another checkout | Pass `tasks={"cube_lift": "path/to/cube-lift"}`. |
+| Score with a pinned verifier | Pass `tasks={"cube_lift": load_task(folder, verifier="pinned.py")}`. |
+| Add training rewards or a step limit | Add `task.py` with `build(instruction)` that returns a `Task`. |
+| Run one env in several simulators | Name a file for each in the env's `backends`. |
+| Open it by ID, as in Gym | `register("yam/cube-lift", partial(open_env, root, task="cube_lift"))` from `vuer_env`. |
+
+An entry named `cube-lift` has the task ID `cube_lift`.
+
 ## Switch tasks on the same robot
 
 You can ask the same robot to lift a cube or place it in a tray without

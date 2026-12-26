@@ -177,6 +177,12 @@ class TaskHost(ManagerBasedRLEnv):
             raise RuntimeError("Environment is closed")
         self._needs_reset = True
 
+    @property
+    def failed(self) -> list[str]:
+        """The checks not met now, when the verifier defines ``failed(scene)``."""
+        failed = getattr(self._verifier, "failed", None)
+        return list(failed(self.scene)) if callable(failed) else []
+
     def reset(self, *, seed=None, options=None):
         self._needs_reset = True
         self.verified = False
