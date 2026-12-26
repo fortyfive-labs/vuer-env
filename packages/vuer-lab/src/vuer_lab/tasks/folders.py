@@ -5,6 +5,8 @@ from pathlib import Path
 
 from .providers import Task, TaskProvider
 
+VERIFIER = "tests/verifier.py"  # inside a task folder
+
 
 def load_module(path: Path):
     """Run a trusted Python file and return it as a module."""
@@ -19,9 +21,10 @@ def load_module(path: Path):
 def load_task(folder, *, verifier=None):
     """Return the ``(provider, verifier)`` pair of a task folder.
 
-    ``instruction.md`` is the text the policy receives. ``verifier.py`` defines
-    ``Verifier``, the code written from ``verifier.md``. Pass ``verifier`` to
-    use a file kept elsewhere, for example one that a benchmark pins.
+    The folder is laid out like a Harbor task. ``instruction.md`` is the text
+    the policy receives. ``tests/verifier.py`` defines ``Verifier``, the code
+    written from ``verifier.md``. Pass ``verifier`` to use a file kept
+    elsewhere, for example one that a benchmark pins.
     ``Verifier.requires`` names the entities the task needs. ``task.py`` is
     optional. It defines ``build(instruction)`` and returns a ``Task`` with
     rewards, stopping rules or reset events.
@@ -30,7 +33,7 @@ def load_task(folder, *, verifier=None):
     instruction = (folder / "instruction.md").read_text(encoding="utf-8").strip()
     if not instruction:
         raise ValueError(f"{folder / 'instruction.md'} is empty")
-    code = Path(verifier) if verifier is not None else folder / "verifier.py"
+    code = Path(verifier) if verifier is not None else folder / VERIFIER
     if not code.is_file():
         raise ValueError(
             f"No verifier code at {code}. Write it from {folder / 'verifier.md'}"

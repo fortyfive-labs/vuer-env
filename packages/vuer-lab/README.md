@@ -311,9 +311,14 @@ yam-tasks/
     ├── cube-lift/
     │   ├── instruction.md       # what the policy is told
     │   ├── verifier.md          # what counts as done, in words
-    │   └── verifier.py          # the same checks as code
+    │   └── tests/verifier.py    # the same checks as code
     └── pick-place/...
 ```
+
+The task folder follows the layout of a [Harbor](https://www.harborframework.com/docs/tasks) task.
+To score coding agents with Harbor as well, add its `task.toml`,
+`environment/`, `tests/test.sh` and `solution/` to the same folder.
+`open_env` ignores those.
 
 ```python
 from pathlib import Path

@@ -92,9 +92,9 @@ class OpenEnv(unittest.TestCase):
 
     def task(self, name, text, sign):
         folder = self.root / "tasks" / name
-        folder.mkdir(parents=True)
+        (folder / "tests").mkdir(parents=True)
         (folder / "instruction.md").write_text(text + "\n")
-        (folder / "verifier.py").write_text(VERIFIER % sign)
+        (folder / "tests/verifier.py").write_text(VERIFIER % sign)
         self.entries[name] = {"kind": "task", "uses": [f"tasks/{name}/"]}
         return folder
 
@@ -159,7 +159,7 @@ class OpenEnv(unittest.TestCase):
     def test_errors_say_what_to_do(self):
         with self.assertRaisesRegex(ValueError, "Select a task from: cube_lift"):
             open_env(self.root)
-        (self.root / "tasks/cube-lower/verifier.py").unlink()
+        (self.root / "tasks/cube-lower/tests/verifier.py").unlink()
         open_env(self.root).close()  # the other task still opens
         with self.assertRaisesRegex(ValueError, "Write it from .*verifier.md"):
             open_env(self.root, task="cube_lower")
@@ -167,7 +167,7 @@ class OpenEnv(unittest.TestCase):
             register_bundle(self.root, "cube-lift")
 
     def test_a_missing_entity_closes_the_scene(self):
-        path = self.root / "tasks/cube-lift/verifier.py"
+        path = self.root / "tasks/cube-lift/tests/verifier.py"
         path.write_text(path.read_text().replace('{"cube"}', '{"tray"}'))
         with patch("vuer_lab.bundles._load_env") as load:
             closed = []

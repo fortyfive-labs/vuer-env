@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from .tasks import TaskRegistry, load_task
-from .tasks.folders import load_module
+from .tasks.folders import VERIFIER, load_module
 
 
 def _read_bundle(root: Path):
@@ -108,7 +108,7 @@ def open_env(root, env: str | None = None, *, task: str | None = None, tasks=Non
         key: folder
         for key, folder in _task_folders(root, entries).items()
         # Text without verifier code cannot run yet. Selecting it says so.
-        if key not in given and (key == task or (folder / "verifier.py").is_file())
+        if key not in given and (key == task or (folder / VERIFIER).is_file())
     } | given
     if task is None and len(sources) == 1:
         task = next(iter(sources))
