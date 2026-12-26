@@ -495,7 +495,7 @@ command says which part is missing.
 **In CI,** give `runs/1` to the existing evidence step. Nothing else is needed:
 
 ```yaml
-- uses: dreamlake-ai/cict-evidence@v1
+- uses: dreamlake-ai/cicd-evidence@v1
   if: always()
   with:
     path: runs/1
