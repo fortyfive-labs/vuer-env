@@ -129,11 +129,11 @@ Use the same rule for a sensor on the arm, such as `robots.rizon.sensors.wrist.f
 
 **Match the command to the quantity.** Use `position.target` only when the controller sets a position. A torque command belongs under `torque.target`. Bind each vector in its own order. YAM has eight joint positions and seven controls. A single gripper command does not give you two independent finger targets.
 
-**Read a pair of traces.** Try this with [Vuer Lab from the main branch](https://github.com/fortyfive-labs/vuer-env/tree/main/packages/vuer-lab#read-a-recorded-joint-by-name). Here the first joint in the measured positions is the second joint in the commands.
+**Read a pair of traces.** Try this with [Vuer Lab from the main branch](https://github.com/fortyfive-labs/vuer-lab/tree/main/packages/vuer-lab#read-a-recorded-joint-by-name). Here the first joint in the measured positions is the second joint in the commands.
 
 ```python
 import numpy as np
-from vuer_lab.signals import joint_signals, read_signals
+from vuer_lab.signals import joint_signals, read_signals, recording_signals
 
 hand = "robots.rizon.hand"
 q = "/robots/rizon/hand/joints"
@@ -142,16 +142,19 @@ columns = {
     q: np.array([[0.10, 0.20], [0.32, 0.24]]),
     u: np.array([[0.25, 0.40], [0.25, 0.40]]),
 }
-signals = {
-    **joint_signals(hand, q, ["left_1", "right_1"], role="measured", unit="rad"),
-    **joint_signals(hand, u, ["right_1", "left_1"], role="target", unit="rad"),
-}
+signals = recording_signals(
+    columns,
+    joint_signals(hand, q, ["left_1", "right_1"], role="measured", unit="rad"),
+    joint_signals(hand, u, ["right_1", "left_1"], role="target", unit="rad"),
+)
 prefix = hand + ".joints.left_1.position"
 pair = read_signals(columns, signals, prefix)
 print(pair[prefix + ".target"][0, 0], pair[prefix + ".measured"][1, 0])
 ```
 
 You should see `0.4 0.32`. The first command requested 0.40 rad. At the next sample, the joint had reached 0.32 rad. Each array has one row per sample and one column per component.
+
+**Check the recording before a long run.** Pass each group separately to `recording_signals`. It checks that every numeric component has exactly one binding, with a name, width and units. Reopen a short trial and compare the traces with the source at the same timestamps. A width check alone cannot catch two joints in the wrong order.
 
 **Save and reopen the recording.** With the composition preview, pass the same bindings to `Recorder`. Run this in a fresh directory.
 
@@ -164,7 +167,8 @@ for i, t in enumerate([0.00, 0.02]):
 writer.save("finger-trial")
 
 trial = Recording.open("finger-trial")
-loaded = read_signals(trial.columns, trial.metadata["signals"], prefix)
+saved = recording_signals(trial.columns, trial.metadata["signals"])
+loaded = read_signals(trial.columns, saved, prefix)
 for name, values in pair.items():
     np.testing.assert_array_equal(loaded[name], values)
 ```
@@ -224,7 +228,18 @@ python examples/mcap/export_yam.py trial episode.mcap --replay yam
 
 This writes measured arm and cube states to four numeric MCAP topics, reads them back and restores them in MuJoCo. Use `--include-controls` when the recipient also needs permissioned access to the original commands. Camera images and wrist targets would need to be recorded separately.
 
-The exporter uses the original column paths as MCAP topics. To look up signals by their dotted names later, save the `metadata.signals` entries for the exported columns alongside the MCAP file.
+**Keep the same names in MCAP and Dash.** The numeric exporter keeps the original column paths as MCAP topics. One topic such as `/robots/rizon/hand/joints` carries several angles. The dotted name selects one of them. Replacing each slash with a dot would lose the joint ID and the quantity.
+
+For a Vuer Lab numeric MCAP exported from a recording that has `metadata.signals`, use the [standalone checker](https://github.com/fortyfive-labs/vuer-lab/blob/main/packages/vuer-lab/src/vuer_lab/check_signals.py) from the source checkout. Install `pyyaml` and `mcap` for these two formats. This writes a new file with just the bindings for the exported topics.
+
+```sh
+python -m vuer_lab.check_signals trial/composition.yaml \
+    --mcap episode.mcap --out episode.signals.json
+```
+
+Open the MCAP with `read_mcap`. Pass its columns and the JSON file’s `metadata.signals` to `read_signals`. The checker verifies the topic list and declared widths. Compare the samples and timestamps after loading.
+
+For a Dash chart, a track named `robots` and a field named `rizon.hand.joints.left_1.position.measured` give you the same chart key, `robots.rizon.hand.joints.left_1.position.measured`. Slashes still separate parts of the run path. [Dash chart fields](https://docs.dreamlake.ai/ml-dash/reference/native-charts/)
 
 ## Check the policy before running it
 

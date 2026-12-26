@@ -9,6 +9,8 @@ from typing import Literal
 
 import numpy as np
 
+from .check_signals import validate_signals
+
 
 def _segment(value: str) -> str:
     if (
@@ -66,6 +68,28 @@ def joint_signals(
         }
         for i, joint in enumerate(order)
     }
+
+
+def recording_signals(columns: Mapping[str, np.ndarray], *groups: Mapping) -> dict:
+    """Check all numeric columns and combine their bindings before recording.
+
+    Pass each group separately so a repeated signal cannot silently replace an
+    earlier one. This check is for new recordings. Use read_signals for partial
+    selections and older recordings.
+    """
+    result = {}
+    for group in groups:
+        for name, spec in group.items():
+            if name in result:
+                raise ValueError(f"Duplicate signal {name!r}")
+            result[name] = spec
+    widths = {}
+    for column, values in columns.items():
+        if values.ndim != 2:
+            raise ValueError(f"Expected [sample, component] for {column!r}")
+        widths[column] = values.shape[1]
+    validate_signals(result, widths)
+    return result
 
 
 def read_signals(
