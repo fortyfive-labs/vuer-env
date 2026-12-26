@@ -75,6 +75,10 @@ class PolicyProcess:
     def __enter__(self):
         if self._folder is not None:
             raise RuntimeError("This policy is already running")
+        if str(self.file).split(":")[0] in ("nop", "oracle") and not self.file.exists():
+            raise ValueError(
+                f"Use policy_for(env, {str(self.file)!r}) to run this agent"
+            )
         self._root = _separate_user()
         if self._root and _programs(self.user):
             raise RuntimeError(

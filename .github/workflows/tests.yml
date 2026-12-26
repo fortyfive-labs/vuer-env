@@ -51,7 +51,7 @@ jobs:
         if: contains(matrix.suites, 'vuer-lab')
         run: |
           sudo chmod o+x "$HOME"
-          sudo .venv/bin/python -m pytest -q packages/vuer-lab/tests/test_policy_process.py
+          sudo .venv/bin/python -m pytest -q packages/vuer-lab/tests/test_{policy_process,agents}.py
 
   wheels:
     name: Wheels

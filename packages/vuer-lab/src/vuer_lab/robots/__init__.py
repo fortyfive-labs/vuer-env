@@ -29,8 +29,12 @@ def joint_positions(space: JointSpace) -> RobotIO:
     def observe(env):
         return np.array(env.scene.robot.joint_positions, copy=True)
 
+    def stay(env):
+        # A measurement can lie just outside the limits, but a target must not.
+        return np.clip(observe(env), space.low, space.high)
+
     return RobotIO(
         action_space=space,
-        actions=ActionTermCfg(apply),
+        actions=ActionTermCfg(apply, stay=stay),
         observations={"actor": {"qpos": ObservationTermCfg(observe, space)}},
     )

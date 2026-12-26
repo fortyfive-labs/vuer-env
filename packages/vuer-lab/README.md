@@ -317,8 +317,8 @@ yam-tasks/
 
 The task folder follows the layout of a [Harbor](https://www.harborframework.com/docs/tasks) task.
 To score coding agents with Harbor as well, add its `task.toml`,
-`environment/`, `tests/test.sh` and `solution/` to the same folder.
-`open_env` ignores those.
+`environment/` and `tests/test.sh` to the same folder. `open_env` ignores those.
+A [solution](#check-a-task-before-you-publish-it) is optional.
 
 ```python
 from pathlib import Path
@@ -465,8 +465,8 @@ memory, and a warning says so. Windows is not supported.
 
 This is what you still have to take care of:
 
-- **Files.** The policy can read every file that is open to all users. Make the folder
-  of the tests and of the score accessible to root only.
+- **Files.** The policy can read every file that is open to all users. Make the folders
+  of the tests, the solutions and the score accessible to root only.
 - **The command line.** It can read the arguments the scorer was started with, so keep
   seeds and secrets out of them.
 - **Network.** It can use the container's network. Start the container without one.
@@ -476,6 +476,50 @@ This is what you still have to take care of:
 
 A step costs about 0.1 ms more than a direct call, or 2 ms with a 480×640 colour image.
 Starting and ending a policy takes about 0.1 s, plus what it imports.
+
+## Check a task before you publish it
+
+```sh
+vuer-lab --bundle yam-tasks --task cube-lift check
+```
+
+```text
+nop: 0 of 10 starts passed
+oracle: 8 of 10 starts passed
+```
+
+`check` runs two built-in agents, named as in Harbor.
+
+- **`nop`** leaves the robot where it is. It must fail. If it passes, `check` says that
+  the verifier accepts doing nothing, and exits with code 1.
+- **`oracle`** runs `solution/policy.py` from the task folder, a policy file like any
+  other. A task may have no solution, or one that passes only some starts. `check` reports
+  how many passed. The verifier is never given the solution.
+
+A task can have several solutions. `oracle:fast` runs `solution/fast.py`, and `check` runs
+them all. The verdict at the end of the episode counts.
+
+To score one policy, use `play` with an agent or your own file. The result is JSON.
+
+```sh
+vuer-lab --bundle yam-tasks --task cube-lift play nop
+vuer-lab --bundle yam-tasks --task cube-lift play oracle:fast --episodes 20
+vuer-lab --bundle yam-tasks --task cube-lift play policy.py --input model=scene.mjb
+```
+
+If the bundle has several environments, add `--env NAME`. For a registered environment,
+use `--target ID` instead of `--bundle` and `--task`.
+
+In Python, an agent goes wherever a policy file does: `evaluate_episodes(env, "nop", seeds)`.
+In your own loop, use `policy_for(env, "nop")` from `vuer_lab.agents` after the reset.
+`check_task(env, seeds)` from `vuer_lab.episodes` returns the full check.
+
+**What "stay" means depends on the robot.** With joint position targets, zeros would move
+the arm, so `nop` repeats the positions measured at the start. `joint_positions` does this
+for you. With velocities, or with `DeltaJointAction` and `DeltaPoseAction`, it sends zeros.
+For torques and other controls there is no safe default and `nop` raises an error. Say it
+yourself with `ActionTermCfg(apply, stay=lambda env: ...)`, or define `stay_action()` on
+your environment.
 
 ## Switch tasks on the same robot
 

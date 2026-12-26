@@ -45,6 +45,8 @@ class Task:
 class TaskProvider:
     requires: frozenset[str]
     factory: Callable[[], Task]
+    # The task's folder, when it has one. Its solution/ is for the oracle agent only.
+    folder: Path | None = None
 
     def __post_init__(self):
         if not isinstance(self.requires, frozenset) or not all(
@@ -176,6 +178,10 @@ class TaskHost(ManagerBasedRLEnv):
         if self._closed:
             raise RuntimeError("Environment is closed")
         self._needs_reset = True
+
+    @property
+    def task_provider(self) -> TaskProvider:
+        return self._provider
 
     @property
     def failed(self) -> list[str]:

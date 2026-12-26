@@ -9,6 +9,7 @@ import numpy as np
 import torch
 from vuer_env.spaces import from_wire
 
+from .agents import policy_for, solutions
 from .config import DEFAULT_EPISODE_STEPS, check_seeds
 from .policy import action_to_env, observation_groups, policy_observation
 from .policy_process import PolicyError, PolicyProcess
@@ -52,11 +53,13 @@ def _decide_apart(env, policy: PolicyProcess, observation):
 def run_seed(env, act: Callable, seed: int, max_steps: int) -> dict:
     """Run one episode until it terminates, truncates, or uses ``max_steps``.
 
-    A ``PolicyProcess`` starts anew after the reset. If it fails, the episode counts
-    as failed and has an ``error``.
+    A policy file, an agent or a ``PolicyProcess`` starts anew after the reset. If it
+    fails, the episode counts as failed and has an ``error``.
     """
-    apart = isinstance(act, PolicyProcess)
+    apart = isinstance(act, (str, Path, PolicyProcess))
     observation, _ = env.reset(seed=seed)
+    if apart:
+        act = policy_for(env, act)
     total, length, terminated, truncated, error = 0.0, 0, False, False, None
     try:
         with act if apart else nullcontext():
@@ -104,12 +107,16 @@ def summarize(results: Sequence[dict]) -> dict:
 
 
 def evaluate_episodes(
-    env, act: Callable, seeds: Sequence[int], *, max_steps: int = DEFAULT_EPISODE_STEPS
+    env,
+    act: Callable | str | Path,
+    seeds: Sequence[int],
+    *,
+    max_steps: int = DEFAULT_EPISODE_STEPS,
 ) -> dict:
     """Run ``act(observation)`` for one episode per seed and report every episode.
 
-    Pass a ``PolicyProcess`` as ``act`` to keep a policy apart from the environment.
-    It then sees only the ``actor`` (or ``policy``) group of the observation.
+    Pass a policy file, ``"nop"``, ``"oracle"`` or a ``PolicyProcess`` as ``act`` to
+    keep the policy apart from the environment. It then sees only the ``actor`` (or ``policy``) group of the observation.
     """
     seeds = check_seeds("seeds", seeds)
     if not seeds:
@@ -123,6 +130,39 @@ def evaluate_episodes(
         "summary": summarize(results),
         "results": results,
     }
+
+
+def check_task(
+    env,
+    seeds: Sequence[int],
+    *,
+    inputs: Mapping | None = None,
+    max_steps: int = DEFAULT_EPISODE_STEPS,
+) -> dict:
+    """Check that doing nothing fails the task, and count the starts each solution passes.
+
+    ``problems`` lists what the author must fix. A solution that fails some starts, or
+    all of them, is not a problem. ``inputs`` are what the solutions are built from.
+    """
+    nop = evaluate_episodes(env, "nop", seeds, max_steps=max_steps)
+    passed = [item["seed"] for item in nop["results"] if item["success"]]
+    unknown = [item["seed"] for item in nop["results"] if item["success"] is None]
+    broken = [item for item in nop["results"] if "error" in item]
+    problems = []
+    if passed:
+        problems.append(
+            f"The verifier accepts doing nothing: nop passed on seeds {passed}"
+        )
+    if unknown:
+        problems.append(f"The task gave no verdict for nop on seeds {unknown}")
+    if broken:
+        problems.append(f"nop could not run: {broken[0]['error']}")
+    agents = {"nop": nop}
+    for name in solutions(env):
+        agent = "oracle" if name == "policy" else f"oracle:{name}"
+        policy = PolicyProcess(agent, inputs=inputs)
+        agents[agent] = evaluate_episodes(env, policy, seeds, max_steps=max_steps)
+    return {"problems": problems, "agents": agents}
 
 
 def evaluate_checkpoint(

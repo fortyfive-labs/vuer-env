@@ -27,7 +27,8 @@ def load_task(folder, *, verifier=None):
     elsewhere, for example one that a benchmark pins.
     ``Verifier.requires`` names the entities the task needs. ``task.py`` is
     optional. It defines ``build(instruction)`` and returns a ``Task`` with
-    rewards, stopping rules or reset events.
+    rewards, stopping rules or reset events. ``solution/`` is optional too. Only
+    the ``oracle`` agent reads it, never the verifier.
     """
     folder = Path(folder).resolve(strict=True)
     instruction = (folder / "instruction.md").read_text(encoding="utf-8").strip()
@@ -45,7 +46,9 @@ def load_task(folder, *, verifier=None):
     build = load_module(custom).build if custom.is_file() else Task.instruction
     return (
         TaskProvider(
-            frozenset(getattr(checks, "requires", ())), lambda: build(instruction)
+            frozenset(getattr(checks, "requires", ())),
+            lambda: build(instruction),
+            folder,
         ),
         checks(),
     )

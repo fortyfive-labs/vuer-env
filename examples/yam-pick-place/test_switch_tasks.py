@@ -70,6 +70,27 @@ class SwitchTaskTests(unittest.TestCase):
             )
         )
 
+    def test_nop_holds_the_arm_still_and_fails_both_tasks(self):
+        from vuer_lab.agents import policy_for
+        from vuer_lab.episodes import evaluate_episodes
+
+        host = self.host()
+        for task in ("cube_lift", "pick_place"):
+            host.select_task({"task": task})
+            observation, _ = host.reset(seed=1)
+            start = observation["actor"]["qpos"]
+            self.assertGreater(abs(start).max(), 0.1)  # zeros would move this arm
+            farthest = 0.0
+            with policy_for(host, "nop") as policy:
+                for _ in range(100):
+                    observation, *_ = host.step(policy(observation["actor"]))
+                    moved = abs(observation["actor"]["qpos"] - start).max()
+                    farthest = max(farthest, moved)
+            self.assertLess(farthest, 0.01)
+            report = evaluate_episodes(host, "nop", [1])
+            self.assertEqual(report["summary"]["success_rate"], 0.0)
+            host.end_episode()
+
 
 if __name__ == "__main__":
     unittest.main()
