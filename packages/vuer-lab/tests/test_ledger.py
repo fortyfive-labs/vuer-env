@@ -373,6 +373,7 @@ class Runs(Tasks):
             "        return [0.9]\n"
         )
         start = "from vuer_lab.cli import main; main()"
+        self.root.chmod(0o755)  # as root, the policy runs as another user
         for sent, code in ((signal.SIGTERM, 143), (signal.SIGKILL, -9)):
             with self.subTest(sent=sent.name):
                 waits.unlink(missing_ok=True)
@@ -405,6 +406,15 @@ class Runs(Tasks):
                 else:
                     self.assertEqual(ended, "running")
                     self.assertEqual((out / "reward.txt").read_text(), "0\n")
+
+                # The policy ended too, so it does not stand in the way of the next one.
+                waits.unlink()
+                words[-1] = self.root / f"after-{sent.name}"
+                after = subprocess.run(
+                    [sys.executable, "-c", start, *map(str, words)],
+                    capture_output=True, text=True, timeout=60,
+                )  # fmt: skip
+                self.assertIn("2 of 2 fair starts passed", after.stdout, after.stderr)
 
     def test_a_run_stored_before_the_file_was_renamed(self):
         out = self.root / "run"
