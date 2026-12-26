@@ -33,7 +33,7 @@ You do not get the code that scores you. To try your policy, write your own `sco
 
 ```bash
 pip install 'vuer-lab[eval]'
-vuer-lab --bundle . --task {task} test policy.py --scoring my-scoring
+vuer-lab --bundle . --task {task} evaluate policy.py --scoring my-scoring
 ```
 
 Your score comes from starts that you have not seen.

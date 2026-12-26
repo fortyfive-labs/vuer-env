@@ -445,11 +445,11 @@ class Verifier:
 
 An entry named `cube-lift` has the task ID `cube_lift`.
 
-## Test a policy on a task
+## Evaluate a policy on a task
 
 ```sh
 pip install 'vuer-lab[eval]'
-vuer-lab --bundle . --task cube-lift test policy.py --episodes 20 --out runs/1
+vuer-lab --bundle . --task cube-lift evaluate policy.py --episodes 20 --out runs/1
 ```
 
 ```text
@@ -462,10 +462,41 @@ seed 1: failed  not_held_above_table  held_s=0  max_height_m=0
 Instead of `policy.py` you can name `nop`, `oracle` or `oracle:NAME`, see
 [below](#check-a-task-before-you-publish-it). Without `--out` nothing is stored.
 
-`runs/1` then holds `reward.txt`, the share of fair starts that passed, and `ledger/`, every
-number of every step. The ledger is a [`dreamlake-eval`](https://pypi.org/project/dreamlake-eval/)
-record. While policies run, only your user can open it. Afterwards everybody can. If the
-simulation breaks, there is no `reward.txt`, because that is not a 0.
+`runs/1` then holds:
+
+- `reward.txt`, the share of fair starts that passed
+- `ledger/`, every number of every step
+- `aggregate.json` and the heatmaps that DreamLake shows
+
+The ledger is a [`dreamlake-eval`](https://pypi.org/project/dreamlake-eval/) record. While
+policies run, only your user can open it. Afterwards everybody can. If the simulation
+breaks, there is no `reward.txt`, because that is not a 0.
+
+**Show it in DreamLake, from your own computer.** This makes the private Source if there is
+none. It needs the `dl` command and a login.
+
+```sh
+vuer-lab upload runs/1 my-team/my-evaluations
+```
+
+**Save the curves to Dash.** Install `vuer-lab[eval,dash]` and add a project:
+
+```sh
+vuer-lab --bundle . --task cube-lift evaluate oracle --out runs/2 --dash my-team/my-project
+```
+
+Every episode becomes one Dash run, and the ledger keeps its address. Evaluations then shows
+**Open in Dash** for that start. If Dash cannot be reached, the score still counts and the
+command says which part is missing.
+
+**In CI,** give `runs/1` to the existing evidence step. Nothing else is needed:
+
+```yaml
+- uses: dreamlake-ai/cict-evidence@v1
+  if: always()
+  with:
+    path: runs/1
+```
 
 **Judge a finished run again** after you change `verifier.py`. This takes no simulation and
 changes no file. It says which verdicts differ from the run.
@@ -491,7 +522,7 @@ stops and names it.
 Give the agent only this folder, and test its `policy.py` in a container that it never
 enters. Look through the folder first: the command cannot tell whether a text in the
 environment gives the rule away. To practise, the agent writes its own `score.py` and
-`verifier.py` and adds `--scoring FOLDER` to `test`.
+`verifier.py` and adds `--scoring FOLDER` to `evaluate`.
 
 ## Keep a policy apart from the simulation and the verifier
 
