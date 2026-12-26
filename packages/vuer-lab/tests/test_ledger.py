@@ -168,6 +168,17 @@ class Scoring(Tasks):
         with self.assertRaisesRegex(ValueError, "has no verifier.py"):
             self.open()
 
+    def test_the_rule_can_read_a_file_beside_it(self):
+        (self.folder / "answers.json").write_text('{"limit_m": 0.95}')
+        rule = self.folder / "verifier.py"
+        read = "json.loads((Path(__file__).parent / 'answers.json').read_text())"
+        rule.write_text(
+            "import json\nfrom pathlib import Path\n"
+            + rule.read_text().replace("LIMIT_M = 0.5", f"LIMIT_M = {read}['limit_m']")
+        )
+        report = evaluate_episodes(self.open(), "oracle", [0])  # it lifts to 0.9
+        self.assertEqual(report["results"][0]["reason"], "not_held")
+
     def test_the_task_names_its_env(self):
         self.bundle.entries["other"] = {"kind": "env", "uses": ["envs/other/"]}
         self.bundle.save()
@@ -202,6 +213,11 @@ class Runs(Tasks):
         self.assertIn("seed 0: passed  held_s=0.05\n", text)
         self.assertIn("seed 2: not_evaluated  starts_high\n2 of 2 fair", text)
         self.assertEqual((out / "reward.txt").read_text(), "1.0\n")
+        trials = json.loads((out / "ledger/eval.json").read_text())["trials"]
+        self.assertEqual(
+            [(trial["nodeId"], trial["caseId"]) for trial in trials],
+            [(f"cube-raise[seed-{seed}]", "cube-raise") for seed in range(3)],
+        )
         for path, mode in (("ledger", 0o755), ("ledger/events.jsonl", 0o644)):
             self.assertEqual(stat.S_IMODE((out / path).stat().st_mode), mode)
         self.assertIn(
@@ -344,17 +360,85 @@ class Handout(Tasks):
             text = self.cli("test", "oracle", "--scoring", own, code=2)
             self.assertIn("This task has no solution", text)
 
+    def test_it_gives_every_file_that_the_instruction_links(self):
+        for name in (
+            "notes/part one.md",
+            "data.csv",
+            "page.html",
+            "score.csv",
+            "left.txt",
+        ):
+            (self.folder / name).parent.mkdir(exist_ok=True)
+            (self.folder / name).write_text("x")
+        (self.folder / "instruction.md").write_text(
+            "[a](<notes/part one.md>) [b](notes/part%20one.md#top) [c][d] [e](#here)\n"
+            '[f](score.csv "title") <img alt="" src="figures/start.png"> `x[0](y)`\n'
+            "```\nz[1](w)\n```\n[d]: data.csv\n[g](https://example.com/verifier.md)\n"
+        )
+        out = self.root / "handout"
+        self.cli("handout", out)
+        told = out / "tasks/cube-raise"
+        files = {str(p.relative_to(told)) for p in told.rglob("*") if p.is_file()}
+        linked = {"notes/part one.md", "data.csv", "score.csv", "figures/start.png"}
+        self.assertEqual(files, linked | {"instruction.md"})
+        (self.folder / "instruction.md").write_text("[a](missing.txt)")
+        text = self.cli("handout", self.root / "other", code=2)
+        self.assertIn("links missing.txt, which is not a file", text)
+
+    def test_names_that_are_never_for_the_agent(self):
+        names = (
+            "verifier.py",
+            "verifiers.py",
+            "Verifier_limits.yaml",
+            "ANSWERS.yaml",
+            "answers/1.txt",
+            "answer.txt",
+            "score.py",
+            "Oracles/lift.py",
+        )
+        out, instruction = self.root / "handout", self.folder / "instruction.md"
+        text = instruction.read_text()
+        for name in names:
+            with self.subTest(name):
+                file = self.folder / "deep" / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text("x")
+                instruction.write_text(f"{text}[more](deep/{name})\n")
+                message = self.cli("handout", out, code=2)
+                self.assertIn(f"links deep/{name}, which the agent must not", message)
+                instruction.write_text(text)
+                file = self.root / "envs/bench" / name
+                file.parent.mkdir(exist_ok=True)
+                file.write_text("x")
+                message = self.cli("handout", out, code=2)
+                self.assertIn(f"must not see: ['envs/bench/{name}']", message)
+                file.unlink()
+                self.assertFalse(out.exists())
+        # A file under another name is still the same file.
+        (self.folder / "hint.md").symlink_to(self.folder / "verifier.md")
+        instruction.write_text(f"{text}[more](hint.md)\n")
+        self.assertIn("must not see", self.cli("handout", out, code=2))
+
+    def test_a_task_may_be_called_answer(self):
+        self.folder.rename(self.root / "tasks/answer-phone")
+        self.bundle.entries["cube-raise"]["uses"] = ["tasks/answer-phone/"]
+        self.bundle.save()
+        self.cli("handout", self.root / "handout")
+        self.assertTrue(
+            (self.root / "handout/tasks/answer-phone/instruction.md").is_file()
+        )
+
     def test_it_refuses_what_would_give_the_rule_away(self):
         out = self.root / "handout"
         instruction = self.folder / "instruction.md"
         text = instruction.read_text()
         for link in ("verifier.md", "../cube-lift/instruction.md"):
             instruction.write_text(f"{text}[more]({link})\n")
-            self.assertIn("only to its pictures", self.cli("handout", out, code=2))
+            self.assertRegex(self.cli("handout", out, code=2), "must not see|outside")
             self.assertFalse(out.exists())
         instruction.write_text(f"{text}[web](https://example.com/a)\n")
         (self.root / "envs/bench/verifier.py").write_text("")
-        self.assertIn("tell the rule", self.cli("handout", out, code=2))
+        self.assertIn("must not see", self.cli("handout", out, code=2))
         self.assertFalse(out.exists())
 
 

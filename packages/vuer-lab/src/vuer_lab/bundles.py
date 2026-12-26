@@ -106,6 +106,15 @@ def task_folder(root, task: str | None = None) -> tuple[str, Path]:
     return task, folders[task]
 
 
+def task_name(root, task: str) -> str:
+    """The name of a task's entry, such as ``cube-lift`` for the ID ``cube_lift``."""
+    _, _, entries = _read_bundle(root)
+    for name, entry in entries.items():
+        if entry["kind"] == "task" and _task_id(name) == _task_id(task):
+            return name
+    return task
+
+
 def task_env(root, task: str) -> str | None:
     """The env entry that a task's entry depends on, or ``None`` if it names none."""
     _, _, entries = _read_bundle(root)

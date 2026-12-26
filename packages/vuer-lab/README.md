@@ -402,6 +402,19 @@ def verify(ledger):
     return ("passed", None) if held_s >= 1.0 else ("failed", "not_held_above_table")
 ```
 
+`verifier.py` can read a file beside it:
+
+```python
+from pathlib import Path
+
+import yaml
+
+ANSWERS = yaml.safe_load((Path(__file__).parent / "answers.yaml").read_text())
+```
+
+Start the name of such a file or folder with `verifier` or `answer`. Then an agent
+[never gets it](#test-a-policy-on-a-task).
+
 Keep limits such as `0.10` in `verifier.py`. Then you can change the rule and judge old runs
 again, without the simulation.
 
@@ -467,12 +480,18 @@ vuer-lab --bundle . --task cube-lift verify runs/1
 vuer-lab --bundle . --task cube-lift handout OUT
 ```
 
-It holds the instruction, the pictures that the instruction shows, and the environment. It
-does not hold `verifier.md`, `score.py`, `verifier.py` or `oracles/`. Give the agent only this
-folder, and test its `policy.py` in a container that it never enters. Look through the folder
-first: the command cannot tell whether a text in the environment gives the rule away. To
-practise, the agent writes its own `score.py` and `verifier.py` and adds `--scoring FOLDER` to
-`test`.
+It holds the instruction, the files in the task's folder that the instruction links, and the
+environment. Nothing else is copied.
+
+Some names are never for the agent, in upper or lower case: everything that starts with
+`verifier` or `answer`, such as `verifier_limits.yaml` or `answers/`, and also `score.py` and
+`oracles/`. If the instruction links such a file, or the environment holds one, `handout`
+stops and names it.
+
+Give the agent only this folder, and test its `policy.py` in a container that it never
+enters. Look through the folder first: the command cannot tell whether a text in the
+environment gives the rule away. To practise, the agent writes its own `score.py` and
+`verifier.py` and adds `--scoring FOLDER` to `test`.
 
 ## Keep a policy apart from the simulation and the verifier
 

@@ -8,6 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .agents import is_agent, solution
+from .bundles import _task_id
 from .config import check_seeds
 from .episodes import run_seed
 from .policy_process import PolicyProcess
@@ -59,7 +60,7 @@ class _Record:
         trials = [
             {
                 "id": f"seed-{seed}",
-                "nodeId": task,
+                "nodeId": f"{task}[seed-{seed}]",  # a column for each start
                 "caseId": task,
                 "selection": "selected",
                 "parameters": {"seed": seed},
@@ -118,21 +119,24 @@ def run_test(
     out=None,
     context: Mapping | None = None,
     max_steps: int | None = None,
+    name: str | None = None,
     say=lambda result: None,
 ) -> list[dict]:
     """Run a policy file or an agent from each start, and judge every episode.
 
     ``out`` is a new folder for the ledger and ``reward.txt``, the share of fair starts
     that passed. ``context`` is stored with every trial, for example the exact versions
-    of the task and the environment. ``say`` is called with each result.
+    of the task and the environment. ``name`` is what the task is called there, instead
+    of its ID. ``say`` is called with each result.
     """
     host = getattr(env, "unwrapped", env)
     seeds = check_seeds("seeds", seeds)
     if not seeds:
         raise ValueError("Specify at least one start")
     policy = policy if isinstance(policy, PolicyProcess) else PolicyProcess(policy)
-    context = {**(context or {}), "task": host.task_id, **_describe(env, policy)}
-    record = None if out is None else _Record(out, host.task_id, seeds, context)
+    name = name or host.task_id
+    context = {**(context or {}), "task": name, **_describe(env, policy)}
+    record = None if out is None else _Record(out, name, seeds, context)
     results, stopped = [], None
     try:
         for seed in seeds:
@@ -191,7 +195,7 @@ def verify_run(out, verify, task: str | None = None) -> list[dict]:
         elif event["type"] == "trial.finished":
             trial, attempt = event["trial"], event["trial"]["attempt"]
             ran = trial["context"]["task"]
-            if task is not None and ran != task:
+            if task is not None and _task_id(ran) != _task_id(task):
                 raise ValueError(f"This run is of the task {ran}, not {task}")
             if attempt["execution"] != "completed":
                 continue

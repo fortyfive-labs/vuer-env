@@ -121,7 +121,7 @@ def _print_total(results):
 
 def test_task(args):
     """Run ``test``: one policy, judged and stored."""
-    from .bundles import task_env
+    from .bundles import task_env, task_name
     from .policy_process import PolicyProcess
     from .runs import run_test
 
@@ -129,8 +129,10 @@ def test_task(args):
     if not _runs_apart(args.policy):
         raise ValueError("test takes a .py policy file, nop, oracle or oracle:NAME")
     context = read_object(args.versions) if args.versions else {}
+    title = None
     with _open(args, args.scoring) as env:
         if args.bundle:
+            title = task_name(args.bundle, env.task_id)
             name = args.env or task_env(args.bundle, env.task_id)
             context |= {"env": name} if name else {}
         results = run_test(
@@ -140,6 +142,7 @@ def test_task(args):
             out=args.out,
             context=context,
             max_steps=args.max_episode_steps,
+            name=title,
             say=_print_episode,
         )
     _print_total(results)
