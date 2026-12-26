@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vuer-lab"
-version = "0.2.0"
+version = "0.2.1"
 description = "Policy training and experiment sweeps for vuer-env"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -25,7 +25,7 @@ Repository = "https://github.com/fortyfive-labs/vuer-env/tree/main/packages/vuer
 [project.optional-dependencies]
 tasks = ["PyYAML>=6,<7"]
 # Stores the ledger of `vuer-lab test`.
-eval = ["dreamlake-eval>=0.1.1,<0.3"]
+eval = ["dreamlake-eval>=0.1.1,<0.4"]
 dash = ["dreamlake>=0.46.2,<1"]
 
 [project.scripts]
