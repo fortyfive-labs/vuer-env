@@ -288,7 +288,10 @@ _KILL = """
 import os, sys
 user, spare = map(int, sys.argv[1:])
 os.setresuid(spare, user, 0)
-os.kill(-1, 9)
+try:
+    os.kill(-1, 9)
+except ProcessLookupError:
+    pass  # nothing is left, as when the scorer is the first process of a container
 """
 
 
