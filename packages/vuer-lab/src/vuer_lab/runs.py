@@ -123,6 +123,7 @@ class _Record:
         made = write_aggregate(
             plan, [self.folder / "eval.json"], out, metrics=sorted(metrics)
         )
+        # dreamlake-eval writes cict.json. Saved results and viewers use that old name.
         for name in ("aggregate.json", "cict.json", ".dreamrc"):
             (out / name).chmod(0o644)
         for view in made["views"]:

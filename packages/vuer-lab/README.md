@@ -292,11 +292,11 @@ vuer-lab --bundle ./cartpole serve --socket /run/vuer/cartpole.sock --max-client
 ### CI and evaluation
 
 Run the runtime unit tests and a short training smoke run on pull requests.
-Use a DreamLake CI/CT runner for the full pinned config and seed matrix.
+Use a DreamLake CI/CD runner for the full pinned config and seed matrix.
 Evaluate saved checkpoints in a separate
 step using the fixed held-out reset seeds. Publish the checkpoint, per-seed
 evaluation results, and timing alongside the Dash runs. Measure throughput on
-the same runner and workload when using it to check for regressions. [DreamLake CI/CT](https://docs.dreamlake.ai/lakeshore/cict)
+the same runner and workload when using it to check for regressions. [DreamLake CI/CD](https://docs.dreamlake.ai/lakeshore/cicd)
 
 ## Open an environment and pick a task written as text
 
@@ -492,7 +492,7 @@ command says which part is missing.
 **In CI,** give `runs/1` to the existing evidence step. Nothing else is needed:
 
 ```yaml
-- uses: dreamlake-ai/cict-evidence@v1
+- uses: dreamlake-ai/cicd-evidence@v1
   if: always()
   with:
     path: runs/1
