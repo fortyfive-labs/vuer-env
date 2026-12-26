@@ -72,3 +72,5 @@ These are set once, on the site `dreamlake-vuer-env-docs` (ID `77e4aa8f-1168-436
 | Build settings | From `docs-site/netlify.toml` |
 
 Netlify keeps the newest deploy of each branch, so an old version stays online as long as its branch exists.
+
+A push starts a build only if Netlify's GitHub app may read this repository. If a push starts nothing, an admin of `fortyfive-labs` adds `vuer-lab` under **Settings → GitHub Apps → Netlify → Configure → Repository access**. Until then, open the deploys of the site in Netlify and select **Trigger deploy**.
