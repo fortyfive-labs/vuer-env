@@ -30,6 +30,8 @@ class ManagerTermCfg:
 @dataclass(frozen=True)
 class ActionTermCfg(ManagerTermCfg):
     process: Callable | None = None
+    # stay(env) returns the action that keeps the robot where it is now.
+    stay: Callable | None = field(default=None, kw_only=True)
 
     def prepare(self, env, action):
         return action if self.process is None else self.process(env, action)
@@ -55,6 +57,8 @@ class ManagerBasedRLEnvCfg:
     scene: SceneCfg
     action_space: Space
     actions: ActionTermCfg
+    # The "actor" group is all that a policy may see. Every other group, such as
+    # "critic", stays with the host.
     observations: Mapping[str, Mapping[str, ObservationTermCfg]]
     rewards: Mapping[str, RewardTermCfg] = field(default_factory=dict)
     terminations: Mapping[str, TerminationTermCfg] = field(default_factory=dict)
@@ -107,6 +111,11 @@ class ManagerBasedRLEnv(Env):
     def _commands(self):
         for name, term in self.cfg.commands.items():
             self.commands[name] = term.call(self)
+
+    def stay_action(self):
+        """The action that keeps the robot where it is, or ``None`` if it does not say."""
+        stay = self.cfg.actions.stay
+        return None if stay is None else stay(self)
 
     def reset(self, *, seed=None, options=None):
         if self._closed:

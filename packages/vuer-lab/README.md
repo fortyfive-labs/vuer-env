@@ -317,8 +317,8 @@ yam-tasks/
 
 The task folder follows the layout of a [Harbor](https://www.harborframework.com/docs/tasks) task.
 To score coding agents with Harbor as well, add its `task.toml`,
-`environment/`, `tests/test.sh` and `solution/` to the same folder.
-`open_env` ignores those.
+`environment/` and `tests/test.sh` to the same folder. `open_env` ignores those.
+A [solution](#check-a-task-before-you-publish-it) is optional.
 
 ```python
 from pathlib import Path
@@ -378,6 +378,148 @@ class Verifier:
 | Open it by ID, as in Gym | `register("yam/cube-lift", partial(open_env, root, task="cube_lift"))` from `vuer_env`. |
 
 An entry named `cube-lift` has the task ID `cube_lift`.
+
+## Keep a policy apart from the simulation and the verifier
+
+A score only means something if the policy cannot touch what produces it.
+`PolicyProcess` runs the policy in its own process. It receives observations and returns
+actions. The simulation, the verifier and the score stay with the scorer.
+
+```python
+from pathlib import Path
+
+from vuer_lab.bundles import open_env
+from vuer_lab.episodes import evaluate_episodes
+from vuer_lab.policy_process import PolicyProcess
+
+with open_env(Path("yam-tasks"), task="cube_lift") as env:
+    policy = PolicyProcess("policy.py", inputs={"model": Path("scene.mjb")})
+    report = evaluate_episodes(env, policy, seeds=range(20))
+print(report["summary"]["success_rate"])
+```
+
+`policy.py` defines `Policy`. It is built once per episode, in a new process. `inputs`
+is what you build it from, for example weights, a text, or a MuJoCo model saved with
+`mj_saveModel`. Leave it out if the policy needs nothing.
+
+```python
+class Policy:
+    def __init__(self, model):      # the names in inputs
+        self.model = model          # a Path in inputs arrives as the path of a copy
+
+    def __call__(self, observation):
+        return observation["qpos"]  # one action inside the action space
+```
+
+**What the policy sees.** The `actor` group of the environment's observations, and
+nothing else. This is the group that training uses too, and `policy` is accepted as its
+name. Put what only the host may see in another group, such as `critic`. The verifier
+needs no group, because it reads the scene itself. To show the policy more, add a term
+where the environment builds its robot:
+
+```python
+from dataclasses import replace
+
+import numpy as np
+from vuer_env.spaces import Box
+from vuer_lab.envs import ObservationTermCfg
+
+def show_cube(robot):
+    cube = ObservationTermCfg(
+        lambda env: env.scene.entities["cube"].position_m.copy(),
+        Box(-np.inf, np.inf, (3,)),
+    )
+    actor = {**robot.observations["actor"], "cube": cube}
+    return replace(robot, observations={**robot.observations, "actor": actor})
+```
+
+An environment without an `actor` or `policy` group shows its whole observation.
+
+**What can cross.** Finite numbers, strings, arrays, lists and dicts with string keys.
+Arrays arrive as arrays with the same type, shape and values. Nothing that crosses can
+run code in the scorer. An answer may be up to 1 MiB.
+
+**When the policy fails.** It may raise, end, answer too late or return an action
+outside the action space. Its episode then counts as failed and has an `error` in the
+report. The policy has 60 seconds to load and 20 for each action. Change them with
+`load_s` and `answer_s`. What it prints is not shown, except the end of it when the
+process ends early.
+
+In your own loop, use it as a context manager. It raises `PolicyError` when the policy
+fails. Here you choose what to send, so pick the group yourself.
+
+```python
+from vuer_lab.policy import policy_observation
+
+with PolicyProcess("policy.py") as policy:
+    action = policy(policy_observation(env.observation_space, observation))
+```
+
+**Run the scorer as root in a Linux container** to score a policy you do not trust. The
+policy then runs as user 10001, who has no rights, and everything it leaves running is
+ended after each episode. That user must be able to open Python and its packages.
+Policies that run at the same time each need their own `user`.
+
+Without root, and on macOS, the policy runs as you. It is only kept out of the scorer's
+memory, and a warning says so. Windows is not supported.
+
+This is what you still have to take care of:
+
+- **Files.** The policy can read every file that is open to all users. Make the folders
+  of the tests, the solutions and the score accessible to root only.
+- **The command line.** It can read the arguments the scorer was started with, so keep
+  seeds and secrets out of them.
+- **Network.** It can use the container's network. Start the container without one.
+- **Notes.** It can save files in `/tmp` and read them in the next episode. Use one
+  container per episode if that matters.
+- **Computer time, memory and disk.** Limit them on the container.
+
+A step costs about 0.1 ms more than a direct call, or 2 ms with a 480×640 colour image.
+Starting and ending a policy takes about 0.1 s, plus what it imports.
+
+## Check a task before you publish it
+
+```sh
+vuer-lab --bundle yam-tasks --task cube-lift check
+```
+
+```text
+nop: 0 of 10 starts passed
+oracle: 8 of 10 starts passed
+```
+
+`check` runs two built-in agents, named as in Harbor.
+
+- **`nop`** leaves the robot where it is. It must fail. If it passes, `check` says that
+  the verifier accepts doing nothing, and exits with code 1.
+- **`oracle`** runs `solution/policy.py` from the task folder, a policy file like any
+  other. A task may have no solution, or one that passes only some starts. `check` reports
+  how many passed. The verifier is never given the solution.
+
+A task can have several solutions. `oracle:fast` runs `solution/fast.py`, and `check` runs
+them all. The verdict at the end of the episode counts.
+
+To score one policy, use `play` with an agent or your own file. The result is JSON.
+
+```sh
+vuer-lab --bundle yam-tasks --task cube-lift play nop
+vuer-lab --bundle yam-tasks --task cube-lift play oracle:fast --episodes 20
+vuer-lab --bundle yam-tasks --task cube-lift play policy.py --input model=scene.mjb
+```
+
+If the bundle has several environments, add `--env NAME`. For a registered environment,
+use `--target ID` instead of `--bundle` and `--task`.
+
+In Python, an agent goes wherever a policy file does: `evaluate_episodes(env, "nop", seeds)`.
+In your own loop, use `policy_for(env, "nop")` from `vuer_lab.agents` after the reset.
+`check_task(env, seeds)` from `vuer_lab.episodes` returns the full check.
+
+**What "stay" means depends on the robot.** With joint position targets, zeros would move
+the arm, so `nop` repeats the positions measured at the start. `joint_positions` does this
+for you. With velocities, or with `DeltaJointAction` and `DeltaPoseAction`, it sends zeros.
+For torques and other controls there is no safe default and `nop` raises an error. Say it
+yourself with `ActionTermCfg(apply, stay=lambda env: ...)`, or define `stay_action()` on
+your environment.
 
 ## Switch tasks on the same robot
 
@@ -455,8 +597,8 @@ object in the `vuer_lab.tasks` entry point group. Call
 and supply its verifier. Loading an entry point executes installed Python.
 YAML selects one registered ID. It cannot name modules or change the
 requirements. This in-process example assumes trusted code. Each host copies
-the supplied verifiers. Run untrusted policies behind a separate process
-boundary.
+the supplied verifiers. Run untrusted policies in a
+[`PolicyProcess`](#keep-a-policy-apart-from-the-simulation-and-the-verifier).
 
 ## Run one episode from Python
 

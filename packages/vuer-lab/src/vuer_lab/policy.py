@@ -68,6 +68,15 @@ def policy_observation_key(space):
     return None
 
 
+def policy_observation(space, value):
+    """The part of an observation that the policy may see: its actor or policy group.
+
+    An environment without groups shows the policy its whole observation.
+    """
+    key = policy_observation_key(space) if isinstance(space, Dict) else None
+    return value if key is None else value[key]
+
+
 def observation_groups(space, value):
     actor_key = policy_observation_key(space) if isinstance(space, Dict) else None
     if actor_key is not None:

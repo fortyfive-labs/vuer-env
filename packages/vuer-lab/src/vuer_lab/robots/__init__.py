@@ -13,6 +13,8 @@ from ..envs import ActionTermCfg, ObservationTermCfg
 class RobotIO:
     action_space: Space
     actions: ActionTermCfg
+    # The "actor" group is all that a policy may see. Every other group, such as
+    # "critic", stays with the host.
     observations: Mapping[str, Mapping[str, ObservationTermCfg]]
 
 
@@ -27,8 +29,12 @@ def joint_positions(space: JointSpace) -> RobotIO:
     def observe(env):
         return np.array(env.scene.robot.joint_positions, copy=True)
 
+    def stay(env):
+        # A measurement can lie just outside the limits, but a target must not.
+        return np.clip(observe(env), space.low, space.high)
+
     return RobotIO(
         action_space=space,
-        actions=ActionTermCfg(apply),
+        actions=ActionTermCfg(apply, stay=stay),
         observations={"actor": {"qpos": ObservationTermCfg(observe, space)}},
     )

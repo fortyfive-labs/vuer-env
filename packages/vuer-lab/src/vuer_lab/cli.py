@@ -40,6 +40,70 @@ def play_policy(target, args):
     )
 
 
+def _input(text):
+    name, separator, file = text.partition("=")
+    if not separator or not name or not file:
+        raise argparse.ArgumentTypeError("expected NAME=FILE, such as model=scene.mjb")
+    return name, Path(file)
+
+
+def _runs_apart(policy):
+    from .agents import is_agent
+
+    return is_agent(policy) or policy.suffix == ".py"
+
+
+def run_apart(args):
+    """Run ``check``, or ``play`` with a policy file or a built-in agent."""
+    from .episodes import check_task, evaluate_episodes
+    from .policy_process import PolicyProcess
+
+    if args.seeds is not None and (args.episodes is not None or args.seed is not None):
+        raise ValueError("--seeds replaces --episodes and --seed")
+    if args.bundle and args.target:
+        raise ValueError("Use --bundle or --target, not both")
+    first = args.seed or 0
+    seeds = args.seeds or range(first, first + (args.episodes or 10))
+    limits = {"max_steps": args.max_episode_steps or DEFAULT_EPISODE_STEPS}
+    if args.bundle:
+        from .bundles import open_task
+
+        env = open_task(args.bundle, args.task, env=args.env)
+    elif args.target:
+        from .training import open_env
+
+        env = open_env(args.target)
+    else:
+        raise ValueError("Choose a task with --bundle and --task, or with --target")
+    inputs = dict(args.input)
+    with env:
+        if args.command == "check":
+            return check_task(env, seeds, inputs=inputs, **limits)
+        if args.steps is not None:
+            raise ValueError("--steps applies to checkpoints only")
+        policy = PolicyProcess(args.checkpoint, inputs=inputs)
+        return evaluate_episodes(env, policy, seeds, **limits)
+
+
+def print_check(report):
+    for agent, result in report["agents"].items():
+        passed = sum(item["success"] is True for item in result["results"])
+        print(f"{agent}: {passed} of {len(result['results'])} starts passed")
+        errors = [item["error"] for item in result["results"] if "error" in item]
+        if errors:
+            print(f"  {len(errors)} ended with an error, the first: {errors[0]}")
+    if len(report["agents"]) == 1:
+        print("oracle: this task has no solution")
+    for problem in report["problems"]:
+        print(f"Problem: {problem}")
+
+
+def write_report(path, report):
+    if path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(report, indent=2) + "\n")
+
+
 def read_object(path):
     values = json.loads(path.read_text())
     if not isinstance(values, dict):
@@ -95,25 +159,49 @@ def main(argv=None):
         action="store_true",
         help="run only the trials whose latest recorded outcome is not a success",
     )
-    play = commands.add_parser("play", help="evaluate a saved policy")
-    play.add_argument("checkpoint", type=Path)
-    play.add_argument("--target", help="override the target saved in params.json")
-    play.add_argument("--seed", type=int, help="first reset seed (default: 0)")
+    episodes = argparse.ArgumentParser(add_help=False)
+    episodes.add_argument("--target", help="a registered environment ID or a URL")
+    episodes.add_argument("--env", help="the bundle's environment, if it has several")
+    episodes.add_argument("--seed", type=int, help="first reset seed (default: 0)")
+    episodes.add_argument(
+        "--episodes", type=positive, help="run N complete episodes on seeds from --seed"
+    )
+    episodes.add_argument(
+        "--seeds", type=seed_list, help="run one complete episode per seed, as 100,101"
+    )
+    episodes.add_argument(
+        "--max-episode-steps",
+        type=positive,
+        help=f"step cap per episode (default: {DEFAULT_EPISODE_STEPS})",
+    )
+    episodes.add_argument("--output", type=Path, help="also write the JSON report here")
+    episodes.add_argument(
+        "--input",
+        type=_input,
+        action="append",
+        default=[],
+        metavar="NAME=FILE",
+        help="a file that the .py policy or solution is built from",
+    )
+    play = commands.add_parser(
+        "play",
+        parents=[episodes],
+        help="evaluate a saved policy, a policy file or an agent",
+    )
+    play.add_argument(
+        "checkpoint",
+        type=Path,
+        metavar="policy",
+        help="a .pt checkpoint, a .py policy file, nop, oracle or oracle:NAME",
+    )
     play.add_argument(
         "--steps", type=int, help="fixed step budget across episodes (default: 1000)"
     )
-    play.add_argument(
-        "--episodes", type=int, help="run N complete episodes on seeds from --seed"
+    commands.add_parser(
+        "check",
+        parents=[episodes],
+        help="check that doing nothing fails a task, and run its solutions",
     )
-    play.add_argument(
-        "--seeds", type=seed_list, help="run one complete episode per seed, as 100,101"
-    )
-    play.add_argument(
-        "--max-episode-steps",
-        type=int,
-        help=f"step cap per episode (default: {DEFAULT_EPISODE_STEPS})",
-    )
-    play.add_argument("--output", type=Path, help="also write the JSON report here")
     commands.add_parser("envs", help="list installed local environments")
     serve = commands.add_parser(
         "serve",
@@ -135,6 +223,18 @@ def main(argv=None):
         target, bundle_ref = None, ""
         if args.task and not args.bundle:
             raise ValueError("--task requires --bundle")
+        if args.command == "check" or (
+            args.command == "play" and _runs_apart(args.checkpoint)
+        ):
+            report = run_apart(args)
+            write_report(args.output, report)
+            if args.command == "play":
+                print(json.dumps(report))
+                return
+            print_check(report)
+            if report["problems"]:
+                sys.exit(1)
+            return
         if args.bundle:
             from .bundles import register_bundle
 
@@ -254,6 +354,8 @@ def main(argv=None):
             if code:
                 sys.exit(code)
         else:
+            if args.input or args.env:
+                raise ValueError("--input and --env do not apply to checkpoints")
             evaluation_target = (
                 args.target
                 or target
@@ -261,8 +363,6 @@ def main(argv=None):
             )
             report = play_policy(evaluation_target, args)
             print(json.dumps(report))
-            if args.output:
-                args.output.parent.mkdir(parents=True, exist_ok=True)
-                args.output.write_text(json.dumps(report, indent=2) + "\n")
+            write_report(args.output, report)
     except (OSError, ValueError, TypeError, KeyError) as error:
         parser.error(str(error))

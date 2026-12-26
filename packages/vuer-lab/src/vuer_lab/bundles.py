@@ -134,6 +134,16 @@ def open_env(root, env: str | None = None, *, task: str | None = None, tasks=Non
         raise
 
 
+def open_task(root, task: str | None = None, *, env: str | None = None):
+    """Open a task of a bundle checkout, written as text or built by a backend."""
+    _, _, entries = _read_bundle(root)
+    if any(entry["kind"] == "env" for entry in entries.values()):
+        return open_env(root, env, task=task and re.sub(r"[-.]", "_", task))
+    from .training import open_env as open_registered
+
+    return open_registered(register_bundle(root, task)[0])
+
+
 def register_bundle(root: Path, task: str | None = None) -> tuple[str, str]:
     """Register the environment that a task entry's backend builds."""
     root, index, entries = _read_bundle(root)
